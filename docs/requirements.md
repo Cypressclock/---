@@ -82,6 +82,7 @@
 | BR-08 | 发货必须满足付款或信用条件，且发货数量不得超过订单剩余未发数量。 |
 | BR-09 | 到货入库、销售出库、退货和盘点调整必须写入库存流水。 |
 | BR-10 | 付款记录使用幂等键，重复提交不得重复扣款。 |
+| BR-10a | 付款方式分为账户支付（`ACCOUNT`）与外部支付（`ONLINE`/`CASH`/`CARD`/`TRANSFER`）。仅账户支付扣减 `customer.balance` 并写 `account_transaction`；外部支付只写 `payment` 表并更新订单已付额，不进账户余额。发货时若仍有欠款，按 BR-08 走信用结算（写 `ACCOUNT` 付款与账户流水）。 |
 | BR-11 | 同一订单可多次发货，每批发货必须保存地址快照和承运信息。 |
 | BR-12 | 每本图书作者顺序为 1 至 4，关键词顺序为 1 至 10。 |
 | BR-13 | 应用数据库账号不得拥有建库、删除库或任意授权权限。 |
@@ -109,7 +110,7 @@
 | REQ-ORD-002 | 缺货预订 | P0 | A/B | 库存不足时订单可创建，并显示已预留和待补数量 |
 | REQ-ORD-003 | 库存预留 | P0 | A | 并发下单不得造成预留量超过在库量 |
 | REQ-ORD-004 | 取消订单与退款 | P0 | A/B | 未发货订单可取消，库存只释放一次且款项只退一次 |
-| REQ-PAY-001 | 账户余额和订单付款 | P0 | B/A | 付款成功后更新余额、订单已付额和流水 |
+| REQ-PAY-001 | 账户余额和订单付款 | P0 | B/A | 付款成功后更新订单已付额并写入 payment 流水；`ACCOUNT` 方式额外扣减账户余额并写 account_transaction，`ONLINE`/`CASH`/`CARD`/`TRANSFER` 视为外部支付，不进账户余额 |
 | REQ-PAY-002 | 发货前的付款或信用校验 | P0 | A/B | 不满足条件的订单不能确认发货 |
 | REQ-SHIP-001 | 分批发货 | P1 | B/A | 同一订单可生成多个发货批次，累计数量正确 |
 | REQ-QRY-001 | 网上浏览和组合查询 | P0 | B/A | 支持按书号、书名、出版社、作者、关键词查询 |
@@ -136,7 +137,7 @@
 后续每条数据库对象、接口、页面和测试用例必须在说明中标明所属需求编号，例如：
 
 - `sql/01_schema.sql` 与 `REQ-CAT-002`：`book_author` 表。
-- `sp_create_sales_order` 与 `REQ-ORD-003`：创建订单并预留库存。
+- `OrderService.createOrder`（Java 单事务 + 行锁）与 `REQ-ORD-003`：创建订单并预留库存；实际实现未采用 `sp_create_sales_order` 存储过程，`transaction-design.md` 中相关命名仅为设计阶段建议。
 - `TC-ORD-003` 与 `REQ-ORD-003`：两个顾客并发购买最后一件库存。
 
 测试记录使用如下格式：
@@ -150,7 +151,7 @@
 1. 每项 P0 需求都能追踪到数据库对象、接口和至少一个测试用例。
 2. E-R 图、数据字典和 DDL 的表、字段、关系一致。
 3. `book_author` 和 `book_keyword` 的数量限制可被验证。
-4. 下单、付款、发货、取消或失败回滚有明确事务设计。
+4. 下单、付款、发货、取消或失败回滚有明确事务设计，文档命名与实现一致（下单/发货由 Java `OrderService` 事务实现；数据库存储过程为 `sp_record_payment`、`sp_cancel_sales_order`、`sp_receive_purchase_order_item`、`sp_allocate_backorders_for_book`）。
 5. 数据库脚本在全新 MySQL 8 实例上执行成功。
 6. B 能依据本文独立完成页面和 JDBC 接口设计，A 能解释关键业务。
 
