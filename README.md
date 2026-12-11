@@ -16,6 +16,14 @@
 - [安全、并发、性能与恢复验证](docs/advanced-verification.md)
 - [AI 辅助 SQL 验证](docs/ai-validation.md)
 
+## 综合实验报告与交付文档（实验15/16/17）
+
+- [综合实验报告（模板十二章）](docs/综合实验报告.md)
+- [课后习题与思考题答案（实验15/16）](docs/课后习题与思考题答案.md)
+- [需求追踪矩阵](docs/requirements-traceability.md)
+- [B 独立验证记录](docs/b-verification-record.md)
+- [一键启动脚本](一键启动.bat)（双击编译+启动+打开浏览器，访问 http://127.0.0.1:8091 ）
+
 ## 可运行前端原型
 
 ![顾客商城原型](docs/frontend-auth-customer.png)
