@@ -32,6 +32,7 @@
 | `customer_address` | 顾客地址 | 保存多个收货地址 | REQ-CUS-001 |
 | `staff_user` | 员工账户 | 书店内部用户和主角色 | REQ-SEC-001 |
 | `app_session` | 登录会话 | 保存令牌散列、CSRF 和账号主体 | REQ-SEC-001 |
+| `staff_admin_audit` | 员工管理审计 | 记录员工创建、角色、状态和密码操作 | REQ-AUTH-003 |
 | `supplier` | 供应商 | 供应商主数据 | REQ-SUP-001 |
 | `book_supplier` | 图书供应商 | 图书与供应商的供货关系 | REQ-SUP-001 |
 | `inventory_location` | 库存地点 | 仓库、书架或库区 | REQ-INV-001 |
@@ -223,6 +224,9 @@
 | `full_name` | `VARCHAR(80)` | `NOT NULL` | 员工姓名 |
 | `role_code` | `VARCHAR(20)` | `ADMIN/CATALOG/PURCHASE/SALES/WAREHOUSE` | 第一版主角色 |
 | `is_active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | 是否可登录 |
+| `must_change_password` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | 是否必须先修改密码 |
+| `created_by_staff_id` | `BIGINT UNSIGNED` | FK → `staff_user`；可空 | 创建该账号的管理员 |
+| `last_login_at` | `DATETIME(6)` | 可空 | 最近一次登录时间 |
 | `created_at` | `DATETIME(6)` | `NOT NULL` | 创建时间 |
 | `updated_at` | `DATETIME(6)` | `NOT NULL` | 修改时间 |
 
@@ -243,6 +247,17 @@
 | `last_seen_at` | `DATETIME(6)` | `NOT NULL` | 最后访问时间 |
 
 表级约束保证顾客会话和员工会话只能二选一。
+
+### 5.5 `staff_admin_audit`
+
+| 字段 | 类型 | 主键/外键/约束 | 说明 |
+|---|---|---|---|
+| `audit_id` | `BIGINT UNSIGNED` | PK | 审计 ID |
+| `actor_staff_id` | `BIGINT UNSIGNED` | FK → `staff_user` | 操作员工 |
+| `target_staff_id` | `BIGINT UNSIGNED` | FK → `staff_user` | 被操作员工 |
+| `action` | `VARCHAR(32)` | 受 CHECK 约束 | 创建、状态、角色、重置或修改密码 |
+| `detail` | `JSON` | 可空 | 操作补充信息 |
+| `created_at` | `DATETIME(6)` | `NOT NULL` | 操作时间 |
 
 ## 6. 供应商与库存域
 

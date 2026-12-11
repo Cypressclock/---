@@ -54,7 +54,8 @@ public final class AuthService {
                     resultSet.getString("login_name"),
                     displayName,
                     creditLevel,
-                    null
+                    null,
+                    false
                 );
             }
         }
@@ -66,7 +67,8 @@ public final class AuthService {
         String throttleKey = "STAFF:" + login;
         LoginThrottle.check(throttleKey);
         String sql = """
-            SELECT staff_id, username, password_hash, full_name, role_code, is_active
+            SELECT staff_id, username, password_hash, full_name, role_code,
+                   is_active, must_change_password
               FROM staff_user
              WHERE username = ?
             """;
@@ -82,6 +84,13 @@ public final class AuthService {
                 }
                 LoginThrottle.success(throttleKey);
                 long staffId = resultSet.getLong("staff_id");
+                try (PreparedStatement updateLogin = connection.prepareStatement(
+                    "UPDATE staff_user SET last_login_at = CURRENT_TIMESTAMP(6) "
+                        + "WHERE staff_id = ?"
+                )) {
+                    updateLogin.setLong(1, staffId);
+                    updateLogin.executeUpdate();
+                }
                 return createSession(
                     connection,
                     "STAFF",
@@ -89,7 +98,8 @@ public final class AuthService {
                     resultSet.getString("username"),
                     resultSet.getString("full_name"),
                     -1,
-                    resultSet.getString("role_code")
+                    resultSet.getString("role_code"),
+                    resultSet.getBoolean("must_change_password")
                 );
             }
         }
@@ -107,7 +117,7 @@ public final class AuthService {
         String city = requiredText(request, "city", 60);
         String district = optionalText(request, "district", 60);
         String addressLine = requiredText(request, "addressLine", 300);
-        validatePassword(password);
+        PasswordPolicy.validate(password);
 
         String passwordHash = PasswordHasher.hash(password);
         Connection connection = Database.open();
@@ -174,7 +184,8 @@ public final class AuthService {
                 displayName,
                 1,
                 null,
-                null
+                null,
+                false
             );
         } catch (SQLException | RuntimeException exception) {
             if (!committed) {
@@ -200,7 +211,7 @@ public final class AuthService {
             SELECT s.principal_type, s.customer_id, s.staff_id, s.csrf_token,
                    s.expires_at, c.login_name, c.display_name, c.credit_level,
                    c.status AS customer_status, su.username, su.full_name,
-                   su.role_code, su.is_active
+                   su.role_code, su.is_active, su.must_change_password
               FROM app_session AS s
               LEFT JOIN customer AS c
                 ON c.customer_id = s.customer_id
@@ -246,7 +257,8 @@ public final class AuthService {
                         : resultSet.getString("full_name"),
                     resultSet.getInt("credit_level"),
                     resultSet.getString("role_code"),
-                    resultSet.getString("csrf_token")
+                    resultSet.getString("csrf_token"),
+                    resultSet.getBoolean("must_change_password")
                 );
             }
         }
@@ -325,7 +337,8 @@ public final class AuthService {
         String loginName,
         String displayName,
         int creditLevel,
-        String roleCode
+        String roleCode,
+        boolean mustChangePassword
     ) throws SQLException {
         String token = randomToken();
         String csrf = randomToken();
@@ -364,7 +377,8 @@ public final class AuthService {
                 displayName,
                 creditLevel,
                 roleCode,
-                csrf
+                csrf,
+                mustChangePassword
             ),
             token,
             SESSION_SECONDS
@@ -399,13 +413,6 @@ public final class AuthService {
             throw new ApiException(400, key + " 长度超过限制");
         }
         return value;
-    }
-
-    private void validatePassword(String password) {
-        if (password == null || password.length() < 8 || password.length() > 128
-            || !password.matches(".*[A-Za-z].*") || !password.matches(".*\\d.*")) {
-            throw new ApiException(400, "密码需为 8 至 128 位，并同时包含字母和数字");
-        }
     }
 
     private String cookie(HttpRequest request, String name) {

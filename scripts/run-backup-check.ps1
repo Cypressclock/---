@@ -49,7 +49,8 @@ if ($LASTEXITCODE -ne 0) {
 
 $coreTables = @(
     "credit_policy", "publisher", "book", "book_author", "book_keyword",
-    "customer", "customer_address", "supplier", "inventory",
+    "customer", "customer_address", "staff_user", "staff_admin_audit",
+    "supplier", "inventory",
     "shortage_request", "purchase_order", "purchase_order_item",
     "sales_order", "sales_order_item", "inventory_reservation",
     "payment", "account_transaction", "shipment", "shipment_item",

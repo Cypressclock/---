@@ -175,6 +175,34 @@
         </div>
         <div id="purchaseList" class="purchase-list"></div>
       </section>
+
+      <section class="admin-panel" id="staffPanel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">STAFF ADMIN</p>
+            <h2>员工管理</h2>
+          </div>
+          <span class="panel-note">仅管理员可创建和调整员工账号</span>
+        </div>
+        <form id="staffCreateForm" class="staff-create-form">
+          <label>员工用户名<input name="username" maxlength="64" required></label>
+          <label>员工姓名<input name="fullName" maxlength="80" required></label>
+          <label>
+            员工角色
+            <select name="roleCode" required>
+              <option value="CATALOG">目录管理员</option>
+              <option value="PURCHASE">采购员</option>
+              <option value="SALES">销售员</option>
+              <option value="WAREHOUSE">仓管员</option>
+              <option value="ADMIN">管理员</option>
+            </select>
+          </label>
+          <label>初始密码<input name="initialPassword" type="password" minlength="8" required></label>
+          <button class="small-button primary" type="submit">创建员工账号</button>
+        </form>
+        <p id="staffFormError" class="form-error" hidden></p>
+        <div id="staffList" class="staff-list"></div>
+      </section>
     </section>
   </main>
 
@@ -256,6 +284,19 @@
       </div>
       <p id="registerError" class="form-error" hidden></p>
       <button class="primary-button auth-submit" type="submit">创建账号</button>
+    </form>
+  </dialog>
+
+  <dialog id="passwordDialog" class="auth-dialog password-dialog">
+    <p class="eyebrow">PASSWORD UPDATE</p>
+    <h2>首次登录，请修改密码</h2>
+    <p class="dialog-note">新密码至少 8 位，并同时包含字母和数字。</p>
+    <form id="passwordChangeForm">
+      <label>当前密码<input name="currentPassword" type="password" autocomplete="current-password" required></label>
+      <label>新密码<input name="newPassword" type="password" minlength="8" autocomplete="new-password" required></label>
+      <label>确认新密码<input name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required></label>
+      <p id="passwordChangeError" class="form-error" hidden></p>
+      <button class="primary-button auth-submit" type="submit">修改密码并重新登录</button>
     </form>
   </dialog>
 

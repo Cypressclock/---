@@ -116,6 +116,22 @@
         <text class="cardinality" x="677.0" y="1127.0" text-anchor="middle">0..N</text>
       </g>
       <g class="relation">
+        <title>STAFF_USER ||--o{ STAFF_ADMIN_AUDIT : acts as</title>
+        <path d="M 1350.0 1076.4 Q 1405.0 1032.5 1460.0 1024.6" />
+        <circle cx="1350.0" cy="1076.4" r="3.5" />
+        <circle cx="1460.0" cy="1024.6" r="3.5" />
+        <text class="cardinality" x="1374.4" y="1058.9" text-anchor="middle">1</text>
+        <text class="cardinality" x="1435.6" y="1030.1" text-anchor="middle">0..N</text>
+      </g>
+      <g class="relation">
+        <title>STAFF_USER ||--o{ STAFF_ADMIN_AUDIT : managed as</title>
+        <path d="M 1350.0 1076.4 Q 1405.0 1068.5 1460.0 1024.6" />
+        <circle cx="1350.0" cy="1076.4" r="3.5" />
+        <circle cx="1460.0" cy="1024.6" r="3.5" />
+        <text class="cardinality" x="1374.4" y="1058.9" text-anchor="middle">1</text>
+        <text class="cardinality" x="1435.6" y="1030.1" text-anchor="middle">0..N</text>
+      </g>
+      <g class="relation">
         <title>CUSTOMER ||--o{ SALES_ORDER : places</title>
         <path d="M 650.0 164.0 Q 705.0 141.0 760.0 154.0" />
         <circle cx="650.0" cy="164.0" r="3.5" />
@@ -439,6 +455,15 @@
         <text class="entity-title" x="423" y="1091">APP_SESSION</text>
         <text class="attribute" x="423" y="1119">bigint session_id PK</text><text class="attribute" x="423" y="1134">char token_hash UK</text><text class="attribute" x="423" y="1149">char csrf_token</text><text class="attribute" x="423" y="1164">varchar principal_type</text><text class="attribute" x="423" y="1179">bigint customer_id FK</text>
         <text class="more" x="637" y="1186" text-anchor="end">+1 fields</text>
+      </g>
+      <g class="entity">
+        <title>STAFF_ADMIN_AUDIT</title>
+        <rect class="card" x="1460" y="905" width="240" height="126" rx="9" />
+        <rect class="title-band" x="1460" y="905" width="240" height="31" rx="9" />
+        <rect class="title-fill" x="1460" y="927" width="240" height="9" />
+        <text class="entity-title" x="1473" y="926">STAFF_ADMIN_AUDIT</text>
+        <text class="attribute" x="1473" y="954">bigint audit_id PK</text><text class="attribute" x="1473" y="969">bigint actor_staff_id FK</text><text class="attribute" x="1473" y="984">bigint target_staff_id FK</text><text class="attribute" x="1473" y="999">varchar action</text><text class="attribute" x="1473" y="1014">datetime created_at</text>
+        
       </g>
       <g class="entity">
         <title>SUPPLIER</title>

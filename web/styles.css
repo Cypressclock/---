@@ -1332,6 +1332,85 @@ td:first-child {
   gap: 9px;
 }
 
+.staff-create-form {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr 0.9fr 1.1fr auto;
+  gap: 12px;
+  align-items: end;
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #f8f5ee;
+}
+
+.staff-create-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.staff-create-form input,
+.staff-create-form select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.staff-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.staff-card {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.staff-card strong,
+.staff-card span {
+  display: block;
+}
+
+.staff-card span {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.staff-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.staff-role-select {
+  padding: 7px 25px 7px 8px;
+  font-size: 10px;
+}
+
+.dialog-note {
+  margin: -10px 0 20px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.password-dialog {
+  width: min(500px, calc(100% - 30px));
+}
+
 .progress-track {
   width: 90px;
   height: 7px;
@@ -1639,6 +1718,13 @@ td:first-child {
   }
   .purchase-card {
     grid-template-columns: 1fr;
+  }
+  .staff-create-form,
+  .staff-card {
+    grid-template-columns: 1fr;
+  }
+  .staff-card-actions {
+    justify-content: flex-start;
   }
   .guest-panel {
     align-items: flex-start;

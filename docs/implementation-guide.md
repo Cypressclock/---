@@ -32,7 +32,7 @@ OrderService
   │ JDBC PreparedStatement + 显式事务 + 行锁
   ▼
 MySQL 8
-  ├─ 29 张 InnoDB 业务表
+  ├─ 30 张 InnoDB 业务表
   ├─ 3 个聚合视图
   ├─ 2 个数量限制触发器
   └─ 4 个存储过程
@@ -111,6 +111,12 @@ docs/                      需求和验证文档
 | GET | `/api/admin/purchase-orders` | 采购单及到货进度 |
 | POST | `/api/admin/purchase-orders` | 由开放缺书生成采购单 |
 | POST | `/api/admin/purchase-orders/{no}/receive` | 到货入库并分配缺货订单 |
+| GET | `/api/admin/staff` | 员工账号列表，仅管理员 |
+| POST | `/api/admin/staff` | 管理员创建员工，首次登录强制改密 |
+| POST | `/api/admin/staff/{id}/status` | 启用或停用员工 |
+| POST | `/api/admin/staff/{id}/role` | 调整员工角色 |
+| POST | `/api/admin/staff/{id}/reset-password` | 重置员工密码并撤销会话 |
+| POST | `/api/auth/change-password` | 员工修改自己的密码 |
 
 创建订单示例：
 
@@ -181,6 +187,8 @@ docs/                      需求和验证文档
 书店工作台：
 
 - 员工登录和角色权限门禁。
+- 管理员创建员工、启停、调整角色和重置密码。
+- 新员工首次登录强制修改密码。
 - 图书品种、预留量、低库存和缺书指标。
 - 库存表与最低库存预警。
 - 订单列表、发货和取消操作。
@@ -190,6 +198,7 @@ docs/                      需求和验证文档
 
 - [顾客商城](frontend-auth-customer.png)
 - [员工工作台](frontend-auth-staff.png)
+- [员工管理](frontend-staff-management.png)
 - [未登录员工权限门禁](frontend-auth-admin.png)
 
 ## 9. 安全基线

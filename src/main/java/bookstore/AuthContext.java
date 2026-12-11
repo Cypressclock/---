@@ -9,7 +9,8 @@ public record AuthContext(
     String displayName,
     int creditLevel,
     String staffRole,
-    String csrfToken
+    String csrfToken,
+    boolean mustChangePassword
 ) {
     public boolean isCustomer() {
         return "CUSTOMER".equals(type);

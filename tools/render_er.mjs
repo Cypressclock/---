@@ -78,6 +78,7 @@ const positions = {
   APP_SESSION: [410, 1070],
   REFUND: [60, 1070],
   PURCHASE_RECEIPT: [1460, 740],
+  STAFF_ADMIN_AUDIT: [1460, 905],
 };
 
 const missing = [...entities.keys()].filter((name) => !positions[name]);

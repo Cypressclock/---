@@ -36,6 +36,10 @@ const elements = {
   purchaseList: document.querySelector("#purchaseList"),
   supplierSelect: document.querySelector("#supplierSelect"),
   adminGate: document.querySelector("#adminGate"),
+  staffPanel: document.querySelector("#staffPanel"),
+  staffCreateForm: document.querySelector("#staffCreateForm"),
+  staffList: document.querySelector("#staffList"),
+  staffFormError: document.querySelector("#staffFormError"),
   resultDialog: document.querySelector("#resultDialog"),
   orderResult: document.querySelector("#orderResult"),
   authDialog: document.querySelector("#authDialog"),
@@ -46,6 +50,9 @@ const elements = {
   authError: document.querySelector("#authError"),
   registerForm: document.querySelector("#registerForm"),
   registerError: document.querySelector("#registerError"),
+  passwordDialog: document.querySelector("#passwordDialog"),
+  passwordChangeForm: document.querySelector("#passwordChangeForm"),
+  passwordChangeError: document.querySelector("#passwordChangeError"),
   toast: document.querySelector("#toast"),
 };
 
@@ -114,6 +121,11 @@ function bindEvents() {
 
   document.querySelector("#refreshAdmin").addEventListener("click", () => loadAdmin());
   document.querySelector("#createPurchaseButton").addEventListener("click", createPurchaseOrder);
+  elements.staffCreateForm.addEventListener("submit", createStaff);
+  elements.passwordChangeForm.addEventListener("submit", changeOwnPassword);
+  elements.passwordDialog.addEventListener("cancel", (event) => {
+    if (state.auth?.mustChangePassword) event.preventDefault();
+  });
   document.querySelectorAll("[data-close-dialog]").forEach((button) => {
     button.addEventListener("click", () => elements.resultDialog.close());
   });
@@ -151,6 +163,9 @@ async function loadAuth() {
     state.profile = null;
     state.addresses = [];
     renderStaffState();
+    if (auth.mustChangePassword) {
+      showPasswordChangeDialog();
+    }
   }
   updateCheckoutIdentity();
 }
@@ -161,6 +176,7 @@ function setLoggedOutState() {
   state.addresses = [];
   elements.accountButton.textContent = "登录";
   elements.customerOrdersLogin.hidden = false;
+  if (elements.passwordDialog.open) elements.passwordDialog.close();
   renderGuestCustomerArea();
   showAdminLocked();
   updateCheckoutIdentity();
@@ -646,9 +662,11 @@ async function loadAdmin() {
     return;
   }
   unlockAdmin();
+  const isAdmin = state.auth.staffRole === "ADMIN";
+  elements.staffPanel.hidden = !isAdmin;
   document.querySelector("#refreshAdmin").disabled = true;
   try {
-    const [summary, inventory, orders, shortages, suppliers, purchases] =
+    const [summary, inventory, orders, shortages, suppliers, purchases, staffMembers] =
       await Promise.all([
         api("/api/admin/summary"),
         api("/api/admin/inventory"),
@@ -656,6 +674,7 @@ async function loadAdmin() {
         api("/api/admin/shortages"),
         api("/api/admin/suppliers"),
         api("/api/admin/purchase-orders"),
+        isAdmin ? api("/api/admin/staff") : Promise.resolve([]),
       ]);
     renderMetrics(summary);
     renderInventory(inventory);
@@ -663,12 +682,180 @@ async function loadAdmin() {
     renderShortages(shortages);
     renderSuppliers(suppliers);
     renderPurchases(purchases);
+    if (isAdmin) renderStaffMembers(staffMembers);
     markConnection(true);
   } catch (error) {
     showToast(error.message, true);
     markConnection(false);
   } finally {
     document.querySelector("#refreshAdmin").disabled = false;
+  }
+}
+
+function renderStaffMembers(rows) {
+  if (rows.length === 0) {
+    elements.staffList.innerHTML = '<div class="empty-state">暂无员工账号。</div>';
+    return;
+  }
+  const roleLabels = {
+    ADMIN: "管理员",
+    CATALOG: "目录管理员",
+    PURCHASE: "采购员",
+    SALES: "销售员",
+    WAREHOUSE: "仓管员",
+  };
+  elements.staffList.innerHTML = rows.map((staff) => `
+    <article class="staff-card">
+      <div>
+        <strong>${escapeHtml(staff.fullName)}</strong>
+        <span>${escapeHtml(staff.username)} · ID ${staff.staffId}</span>
+      </div>
+      <div>
+        <select class="staff-role-select" data-staff-role="${staff.staffId}">
+          ${Object.entries(roleLabels).map(([code, label]) =>
+            `<option value="${code}" ${staff.roleCode === code ? "selected" : ""}>${label}</option>`
+          ).join("")}
+        </select>
+      </div>
+      <div>
+        <span class="status ${staff.active ? "" : "alert"}">${staff.active ? "已启用" : "已停用"}</span>
+        ${staff.mustChangePassword ? '<span class="status unpaid">需改密</span>' : ""}
+      </div>
+      <div class="staff-card-actions">
+        <button class="small-button" data-save-role="${staff.staffId}">保存角色</button>
+        <button class="small-button" data-reset-staff-password="${staff.staffId}">重置密码</button>
+        <button class="small-button ${staff.active ? "" : "primary"}"
+                data-toggle-staff="${staff.staffId}"
+                data-active="${staff.active}">
+          ${staff.active ? "停用" : "启用"}
+        </button>
+      </div>
+    </article>
+  `).join("");
+
+  document.querySelectorAll("[data-save-role]").forEach((button) => {
+    button.addEventListener("click", () => saveStaffRole(
+      Number(button.dataset.saveRole),
+      button
+    ));
+  });
+  document.querySelectorAll("[data-reset-staff-password]").forEach((button) => {
+    button.addEventListener("click", () => resetStaffPassword(
+      Number(button.dataset.resetStaffPassword)
+    ));
+  });
+  document.querySelectorAll("[data-toggle-staff]").forEach((button) => {
+    button.addEventListener("click", () => toggleStaffActive(
+      Number(button.dataset.toggleStaff),
+      button.dataset.active === "true",
+      button
+    ));
+  });
+}
+
+async function createStaff(event) {
+  event.preventDefault();
+  elements.staffFormError.hidden = true;
+  const form = new FormData(elements.staffCreateForm);
+  const payload = Object.fromEntries(form.entries());
+  const submit = elements.staffCreateForm.querySelector("button[type=submit]");
+  submit.disabled = true;
+  try {
+    const result = await api("/api/admin/staff", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    elements.staffCreateForm.reset();
+    showToast(`${result.fullName} 的员工账号已创建，首次登录需修改密码`);
+    await loadAdmin();
+  } catch (error) {
+    elements.staffFormError.textContent = error.message;
+    elements.staffFormError.hidden = false;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function saveStaffRole(staffId, button) {
+  const select = document.querySelector(`[data-staff-role="${staffId}"]`);
+  button.disabled = true;
+  try {
+    const result = await api(`/api/admin/staff/${staffId}/role`, {
+      method: "POST",
+      body: JSON.stringify({ roleCode: select.value }),
+    });
+    showToast(result.message);
+    await loadAdmin();
+  } catch (error) {
+    showToast(error.message, true);
+    button.disabled = false;
+  }
+}
+
+async function toggleStaffActive(staffId, currentlyActive, button) {
+  button.disabled = true;
+  try {
+    const result = await api(`/api/admin/staff/${staffId}/status`, {
+      method: "POST",
+      body: JSON.stringify({ active: !currentlyActive }),
+    });
+    showToast(result.message);
+    await loadAdmin();
+  } catch (error) {
+    showToast(error.message, true);
+    button.disabled = false;
+  }
+}
+
+async function resetStaffPassword(staffId) {
+  const newPassword = window.prompt("输入新的临时密码（至少 8 位，包含字母和数字）");
+  if (newPassword == null) return;
+  try {
+    const result = await api(`/api/admin/staff/${staffId}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ newPassword }),
+    });
+    showToast(result.message);
+    await loadAdmin();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+function showPasswordChangeDialog() {
+  elements.passwordChangeError.hidden = true;
+  elements.passwordChangeForm.reset();
+  elements.passwordDialog.showModal();
+}
+
+async function changeOwnPassword(event) {
+  event.preventDefault();
+  elements.passwordChangeError.hidden = true;
+  const form = new FormData(elements.passwordChangeForm);
+  const currentPassword = String(form.get("currentPassword") || "");
+  const newPassword = String(form.get("newPassword") || "");
+  const confirmPassword = String(form.get("confirmPassword") || "");
+  if (newPassword !== confirmPassword) {
+    elements.passwordChangeError.textContent = "两次输入的新密码不一致";
+    elements.passwordChangeError.hidden = false;
+    return;
+  }
+  const submit = elements.passwordChangeForm.querySelector("button[type=submit]");
+  submit.disabled = true;
+  try {
+    await api("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    elements.passwordDialog.close();
+    setLoggedOutState();
+    showToast("密码已修改，请使用新密码重新登录");
+    openAuth("staff");
+  } catch (error) {
+    elements.passwordChangeError.textContent = error.message;
+    elements.passwordChangeError.hidden = false;
+  } finally {
+    submit.disabled = false;
   }
 }
 

@@ -10,6 +10,7 @@ import java.util.Map;
 public final class ApiHandler {
     private final OrderService service;
     private final AuthService authService = new AuthService();
+    private final StaffService staffService = new StaffService();
 
     public ApiHandler(OrderService service) {
         this.service = service;
@@ -67,6 +68,20 @@ public final class ApiHandler {
         if ("GET".equals(method) && "/api/auth/me".equals(path)) {
             return ok(authPayload(authService.authenticate(request), true));
         }
+        if ("POST".equals(method) && "/api/auth/change-password".equals(path)) {
+            AuthContext auth = authService.requireStaff(request);
+            authService.requireCsrf(request, auth);
+            Map<String, Object> body = readJsonObject(request);
+            Map<String, Object> result = staffService.changeOwnPassword(
+                auth.staffId(),
+                Json.string(body, "currentPassword"),
+                Json.string(body, "newPassword")
+            );
+            return ok(result).withHeader(
+                "Set-Cookie",
+                AuthService.expiredSessionCookie()
+            );
+        }
         if ("POST".equals(method) && "/api/auth/logout".equals(path)) {
             AuthContext auth = authService.authenticate(request);
             if (auth != null) {
@@ -104,6 +119,7 @@ public final class ApiHandler {
                 "SALES",
                 "WAREHOUSE"
             );
+            requirePasswordChanged(auth);
             authService.requireCsrf(request, auth);
             return ok(service.shipOrder(path.split("/")[3]));
         }
@@ -125,6 +141,7 @@ public final class ApiHandler {
         String path = request.path();
         String method = request.method();
         AuthContext auth = authService.requireStaff(request);
+        requirePasswordChanged(auth);
 
         if ("GET".equals(method) && "/api/admin/summary".equals(path)) {
             return ok(service.adminSummary());
@@ -147,6 +164,48 @@ public final class ApiHandler {
         if ("GET".equals(method) && "/api/admin/customers".equals(path)) {
             authService.requireStaff(request, "ADMIN", "SALES");
             return ok(service.adminCustomers());
+        }
+        if ("GET".equals(method) && "/api/admin/staff".equals(path)) {
+            authService.requireStaff(request, "ADMIN");
+            return ok(staffService.listStaff());
+        }
+        if ("POST".equals(method) && "/api/admin/staff".equals(path)) {
+            auth = authService.requireStaff(request, "ADMIN");
+            authService.requireCsrf(request, auth);
+            return HttpResponse.json(
+                staffService.createStaff(auth.staffId(), readJsonObject(request)),
+                201
+            );
+        }
+        if ("POST".equals(method) && path.matches("/api/admin/staff/\\d+/status")) {
+            auth = authService.requireStaff(request, "ADMIN");
+            authService.requireCsrf(request, auth);
+            Map<String, Object> body = readJsonObject(request);
+            return ok(staffService.setActive(
+                auth.staffId(),
+                pathLong(path, 4),
+                booleanValue(body, "active")
+            ));
+        }
+        if ("POST".equals(method) && path.matches("/api/admin/staff/\\d+/role")) {
+            auth = authService.requireStaff(request, "ADMIN");
+            authService.requireCsrf(request, auth);
+            Map<String, Object> body = readJsonObject(request);
+            return ok(staffService.setRole(
+                auth.staffId(),
+                pathLong(path, 4),
+                Json.string(body, "roleCode")
+            ));
+        }
+        if ("POST".equals(method) && path.matches("/api/admin/staff/\\d+/reset-password")) {
+            auth = authService.requireStaff(request, "ADMIN");
+            authService.requireCsrf(request, auth);
+            Map<String, Object> body = readJsonObject(request);
+            return ok(staffService.resetPassword(
+                auth.staffId(),
+                pathLong(path, 4),
+                Json.string(body, "newPassword")
+            ));
         }
         if ("POST".equals(method) && "/api/admin/purchase-orders".equals(path)) {
             auth = authService.requireStaff(request, "ADMIN", "PURCHASE");
@@ -182,6 +241,8 @@ public final class ApiHandler {
             }
         } else if (!List.of("ADMIN", "SALES").contains(auth.staffRole())) {
             throw new ApiException(403, "当前员工角色不能记录付款");
+        } else {
+            requirePasswordChanged(auth);
         }
         return ok(service.payOrder(orderNo, readJsonObject(request)));
     }
@@ -199,6 +260,8 @@ public final class ApiHandler {
             }
         } else if (!List.of("ADMIN", "SALES").contains(auth.staffRole())) {
             throw new ApiException(403, "当前员工角色不能取消订单");
+        } else {
+            requirePasswordChanged(auth);
         }
         return ok(service.cancelOrder(orderNo, readJsonObject(request)));
     }
@@ -238,6 +301,7 @@ public final class ApiHandler {
         payload.put("displayName", auth.displayName());
         payload.put("loginName", auth.loginName());
         payload.put("staffRole", auth.staffRole());
+        payload.put("mustChangePassword", auth.mustChangePassword());
         if (includeMetadata) {
             payload.put("csrfToken", auth.csrfToken());
         }
@@ -270,6 +334,27 @@ public final class ApiHandler {
             }
         }
         return "";
+    }
+
+    private long pathLong(String path, int index) {
+        return Long.parseLong(path.split("/")[index]);
+    }
+
+    private boolean booleanValue(Map<String, Object> body, String key) {
+        Object value = body.get(key);
+        if (value instanceof Boolean booleanValue) {
+            return booleanValue;
+        }
+        if (value instanceof String text) {
+            return Boolean.parseBoolean(text);
+        }
+        throw new IllegalArgumentException(key + " 必须为布尔值");
+    }
+
+    private void requirePasswordChanged(AuthContext auth) {
+        if (auth.isStaff() && auth.mustChangePassword()) {
+            throw new ApiException(403, "首次登录必须先修改密码");
+        }
     }
 
     private static Map<String, Object> orderedMap(Object... values) {
