@@ -1,0 +1,221 @@
+---
+title: 网上书店管理系统 E-R 图（数据库实体版）
+---
+erDiagram
+    CREDIT_POLICY {
+        tinyint credit_level PK
+        decimal discount_rate
+        boolean allow_credit
+        decimal credit_limit
+    }
+    PUBLISHER {
+        bigint publisher_id PK
+        varchar publisher_name
+    }
+    BOOK_SERIES {
+        bigint series_id PK
+        varchar series_name
+    }
+    AUTHOR {
+        bigint author_id PK
+        varchar author_name
+    }
+    BOOK {
+        bigint book_id PK
+        varchar isbn UK
+        varchar title
+        bigint publisher_id FK
+        bigint series_id FK
+        decimal price
+    }
+    BOOK_AUTHOR {
+        bigint book_id PK
+        bigint author_id FK
+        tinyint author_order PK
+    }
+    KEYWORD {
+        bigint keyword_id PK
+        varchar keyword_text
+    }
+    BOOK_KEYWORD {
+        bigint book_id PK
+        bigint keyword_id FK
+        tinyint keyword_order PK
+    }
+    CUSTOMER {
+        bigint customer_id PK
+        varchar login_name UK
+        tinyint credit_level FK
+        decimal balance
+    }
+    CUSTOMER_ADDRESS {
+        bigint address_id PK
+        bigint customer_id FK
+        boolean is_default
+    }
+    STAFF_USER {
+        bigint staff_id PK
+        varchar username UK
+        varchar role_code
+    }
+    APP_SESSION {
+        bigint session_id PK
+        char token_hash UK
+        char csrf_token
+        varchar principal_type
+        bigint customer_id FK
+        bigint staff_id FK
+    }
+    SUPPLIER {
+        bigint supplier_id PK
+        varchar supplier_name
+    }
+    BOOK_SUPPLIER {
+        bigint book_id PK
+        bigint supplier_id PK
+        decimal purchase_price
+    }
+    INVENTORY_LOCATION {
+        bigint location_id PK
+        varchar location_code UK
+    }
+    INVENTORY {
+        bigint book_id PK
+        bigint location_id PK
+        int quantity_on_hand
+        int quantity_reserved
+        int min_stock
+    }
+    SHORTAGE_REQUEST {
+        bigint shortage_id PK
+        bigint book_id FK
+        bigint customer_id FK
+        varchar source
+        int requested_quantity
+        varchar status
+    }
+    PURCHASE_ORDER {
+        bigint purchase_id PK
+        varchar purchase_no UK
+        bigint supplier_id FK
+        varchar status
+    }
+    PURCHASE_ORDER_ITEM {
+        bigint purchase_item_id PK
+        bigint purchase_id FK
+        bigint book_id FK
+        int quantity
+        int received_quantity
+    }
+    PURCHASE_RECEIPT {
+        bigint receipt_id PK
+        bigint purchase_id FK
+        bigint book_id FK
+        int quantity
+        varchar idempotency_key UK
+    }
+    SALES_ORDER {
+        bigint order_id PK
+        varchar order_no UK
+        bigint customer_id FK
+        bigint shipping_address_id FK
+        varchar status
+        decimal payable_amount
+        decimal paid_amount
+    }
+    SALES_ORDER_ITEM {
+        bigint order_item_id PK
+        bigint order_id FK
+        bigint book_id FK
+        int quantity
+        int reserved_quantity
+        int shipped_quantity
+    }
+    INVENTORY_RESERVATION {
+        bigint reservation_id PK
+        bigint order_item_id FK
+        bigint book_id FK
+        bigint location_id FK
+        int quantity
+        varchar status
+    }
+    PAYMENT {
+        bigint payment_id PK
+        bigint order_id FK
+        varchar idempotency_key UK
+        decimal amount
+        varchar method
+        varchar status
+    }
+    ACCOUNT_TRANSACTION {
+        bigint account_txn_id PK
+        bigint customer_id FK
+        bigint order_id FK
+        decimal amount
+        decimal balance_after
+    }
+    REFUND {
+        bigint refund_id PK
+        bigint order_id FK
+        varchar idempotency_key UK
+        decimal amount
+        varchar status
+    }
+    SHIPMENT {
+        bigint shipment_id PK
+        bigint order_id FK
+        varchar shipment_no UK
+        varchar status
+        datetime shipped_at
+    }
+    SHIPMENT_ITEM {
+        bigint shipment_item_id PK
+        bigint shipment_id FK
+        bigint order_item_id FK
+        int quantity
+    }
+    INVENTORY_MOVEMENT {
+        bigint movement_id PK
+        bigint book_id FK
+        bigint location_id FK
+        varchar movement_type
+        int quantity_change
+    }
+
+    CREDIT_POLICY ||--o{ CUSTOMER : assigns
+    PUBLISHER ||--o{ BOOK : publishes
+    BOOK_SERIES o|--o{ BOOK : groups
+    BOOK ||--o{ BOOK_AUTHOR : has
+    AUTHOR ||--o{ BOOK_AUTHOR : writes
+    BOOK ||--o{ BOOK_KEYWORD : tagged_with
+    KEYWORD ||--o{ BOOK_KEYWORD : classifies
+    CUSTOMER ||--o{ CUSTOMER_ADDRESS : owns
+    CUSTOMER o|--o{ APP_SESSION : authenticates
+    STAFF_USER o|--o{ APP_SESSION : authenticates
+    CUSTOMER ||--o{ SALES_ORDER : places
+    CUSTOMER_ADDRESS ||--o{ SALES_ORDER : used_by
+    BOOK ||--o{ BOOK_SUPPLIER : supplied_as
+    SUPPLIER ||--o{ BOOK_SUPPLIER : supplies
+    BOOK ||--o{ INVENTORY : stocked_as
+    INVENTORY_LOCATION ||--o{ INVENTORY : holds
+    BOOK ||--o{ SHORTAGE_REQUEST : requested_in
+    CUSTOMER o|--o{ SHORTAGE_REQUEST : raises
+    SUPPLIER o|--o{ SHORTAGE_REQUEST : suggests
+    SUPPLIER ||--o{ PURCHASE_ORDER : receives
+    PURCHASE_ORDER ||--|{ PURCHASE_ORDER_ITEM : contains
+    PURCHASE_ORDER ||--o{ PURCHASE_RECEIPT : received_by
+    BOOK ||--o{ PURCHASE_RECEIPT : received_as
+    BOOK ||--o{ PURCHASE_ORDER_ITEM : purchased_as
+    SALES_ORDER ||--|{ SALES_ORDER_ITEM : contains
+    BOOK ||--o{ SALES_ORDER_ITEM : sold_as
+    SALES_ORDER_ITEM ||--o{ INVENTORY_RESERVATION : reserves
+    INVENTORY ||--o{ INVENTORY_RESERVATION : allocated_from
+    SALES_ORDER ||--o{ PAYMENT : paid_by
+    SALES_ORDER ||--o{ REFUND : refunded_by
+    CUSTOMER ||--o{ ACCOUNT_TRANSACTION : owns
+    SALES_ORDER o|--o{ ACCOUNT_TRANSACTION : relates_to
+    SALES_ORDER ||--o{ SHIPMENT : ships_by
+    SHIPMENT ||--|{ SHIPMENT_ITEM : contains
+    SALES_ORDER_ITEM ||--o{ SHIPMENT_ITEM : shipped_as
+    INVENTORY ||--o{ INVENTORY_MOVEMENT : changes_by
+    STAFF_USER o|--o{ INVENTORY_MOVEMENT : operates
