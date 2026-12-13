@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -19,7 +18,7 @@ import java.util.concurrent.Executors;
 
 public final class SimpleHttpServer {
     private static final int MAX_HEADER_BYTES = 16 * 1024;
-    private static final int MAX_BODY_BYTES = 1_000_000;
+    private static final int MAX_BODY_BYTES = 10_000_000;
 
     private final int port;
     private final ApiHandler apiHandler;
@@ -42,9 +41,11 @@ public final class SimpleHttpServer {
     public void serve() throws IOException {
         try (ServerSocket serverSocket = new ServerSocket()) {
             serverSocket.setReuseAddress(true);
-            serverSocket.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), port));
+            String bindHost = System.getenv().getOrDefault("HOST", "127.0.0.1");
+            serverSocket.bind(new InetSocketAddress(bindHost, port));
             System.out.printf(
-                "Bookstore server started at http://127.0.0.1:%d%n",
+                "Bookstore server started at http://%s:%d%n",
+                bindHost,
                 port
             );
             while (!serverSocket.isClosed()) {

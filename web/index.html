@@ -36,6 +36,12 @@
 
   <main>
     <section id="shopView" class="view active">
+      <nav class="quick-jump" aria-label="商城快捷跳转">
+        <span class="quick-jump-label">快速跳转</span>
+        <button type="button" data-jump="shopCatalog">图书目录 <kbd>Alt+1</kbd></button>
+        <button type="button" data-jump="shopOrders">我的订单 <kbd>Alt+2</kbd></button>
+        <button type="button" data-jump="pageTop">回到顶部 <kbd>Alt+0</kbd></button>
+      </nav>
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">数据库系统原理 · 综合实践</p>
@@ -67,7 +73,7 @@
         </div>
       </section>
 
-      <section class="catalog-section">
+      <section class="catalog-section" id="shopCatalog">
         <div class="section-heading">
           <div>
             <p class="eyebrow">CURATED CATALOG</p>
@@ -81,7 +87,7 @@
         <div id="bookGrid" class="book-grid" aria-live="polite"></div>
       </section>
 
-      <section class="orders-section">
+      <section class="orders-section" id="shopOrders">
         <div class="section-heading">
           <div>
             <p class="eyebrow">MY ORDERS</p>
@@ -95,13 +101,27 @@
     </section>
 
     <section id="adminView" class="view">
+      <nav class="quick-jump" aria-label="工作台快捷跳转">
+        <span class="quick-jump-label">快速跳转</span>
+        <button type="button" data-jump="adminBook">登记新书 <kbd>Alt+N</kbd></button>
+        <button type="button" data-jump="adminInventory">库存预警 <kbd>Alt+1</kbd></button>
+        <button type="button" data-jump="adminOrdersSection">订单处理 <kbd>Alt+2</kbd></button>
+        <button type="button" data-jump="adminShortages">缺书申请 <kbd>Alt+3</kbd></button>
+        <button type="button" data-jump="adminPurchase">采购到货 <kbd>Alt+4</kbd></button>
+        <button type="button" data-jump="adminSuppliers">供应商目录 <kbd>Alt+5</kbd></button>
+        <button type="button" data-jump="adminCustomers">顾客管理 <kbd>Alt+6</kbd></button>
+        <button type="button" data-jump="pageTop">回到顶部 <kbd>Alt+0</kbd></button>
+      </nav>
       <div class="admin-heading">
         <div>
           <p class="eyebrow">OPERATIONS DESK</p>
           <h1>书店工作台</h1>
           <p>库存、订单和缺书申请的统一运营视图。</p>
         </div>
-        <button id="refreshAdmin" class="primary-button">刷新数据</button>
+        <div class="admin-heading-actions">
+          <button id="openBookDialog" class="primary-button">＋ 登记新书</button>
+          <button id="refreshAdmin" class="text-button">刷新数据</button>
+        </div>
       </div>
 
       <div id="metricGrid" class="metric-grid"></div>
@@ -113,7 +133,100 @@
         <button id="adminLoginButton" class="primary-button">员工登录</button>
       </div>
 
-      <section class="admin-panel">
+      <section class="admin-panel book-register-panel" id="adminBook">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">NEW TITLE</p>
+            <h2>登记新书</h2>
+          </div>
+          <span class="panel-note">登记后立即进入书店目录，可上传封面</span>
+        </div>
+        <form id="bookForm" class="book-form">
+          <div class="book-form-layout">
+            <div class="book-cover-field">
+              <label class="cover-upload" for="bookCoverInput">
+                <input id="bookCoverInput" name="coverFile" type="file"
+                       accept="image/png,image/jpeg,image/webp,image/gif">
+                <div id="bookCoverPreview" class="cover-preview">
+                  <span>＋</span>
+                  <small>上传封面</small>
+                </div>
+              </label>
+              <p class="cover-hint">JPG / PNG / WebP / GIF，不超过 5MB</p>
+              <button type="button" id="clearCover" class="text-button" hidden>移除封面</button>
+              <input type="hidden" name="coverUrl" id="bookCoverUrl">
+            </div>
+            <div class="form-grid book-fields">
+              <label>ISBN
+                <input name="isbn" maxlength="20" required placeholder="例如 9787111001099">
+              </label>
+              <label>书名
+                <input name="title" maxlength="255" required>
+              </label>
+              <label>出版社
+                <input name="publisherName" list="publisherOptions" maxlength="150" required
+                       placeholder="可直接输入新出版社">
+                <datalist id="publisherOptions"></datalist>
+              </label>
+              <label>定价（元）
+                <input name="price" type="number" min="0" step="0.01" required>
+              </label>
+              <label>丛书（可选）
+                <input name="seriesName" list="seriesOptions" maxlength="150"
+                       placeholder="可直接输入新丛书">
+                <datalist id="seriesOptions"></datalist>
+              </label>
+              <label>默认供应商（可选）
+                <select name="supplierId" id="bookSupplierSelect">
+                  <option value="">暂不关联</option>
+                </select>
+              </label>
+              <label>供应商书号（可选）
+                <input name="supplierBookCode" maxlength="64">
+              </label>
+              <label>供货价（可选）
+                <input name="purchasePrice" type="number" min="0" step="0.01"
+                       placeholder="留空按定价 68% 估算">
+              </label>
+              <label>到货天数（可选）
+                <input name="leadTimeDays" type="number" min="0" max="365"
+                       step="1" value="3">
+              </label>
+              <label>作者（最多 4 位）
+                <input name="authors" maxlength="500" placeholder="多位作者用逗号分隔">
+              </label>
+              <label>关键词（最多 10 个）
+                <input name="keywords" maxlength="500" placeholder="用逗号分隔">
+              </label>
+              <label>初始库存
+                <input name="initialStock" type="number" min="0" step="1" value="0">
+              </label>
+              <label>最低库存
+                <input name="minStock" type="number" min="0" step="1" value="3">
+              </label>
+              <label>出版日期
+                <input name="publicationDate" type="date">
+              </label>
+              <label>上架状态
+                <select name="status">
+                  <option value="ON_SALE">在售</option>
+                  <option value="PREORDER">预售</option>
+                  <option value="OFF_SALE">下架</option>
+                </select>
+              </label>
+              <label class="wide-field">内容简介 / 目录
+                <textarea name="tableOfContents" rows="3" maxlength="4000"></textarea>
+              </label>
+            </div>
+          </div>
+          <p id="bookError" class="form-error" hidden></p>
+          <div class="book-form-actions">
+            <button id="bookSubmit" class="primary-button" type="submit">登记入库</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="admin-panel" id="adminInventory">
         <div class="panel-heading">
           <div>
             <p class="eyebrow">INVENTORY</p>
@@ -140,7 +253,7 @@
       </section>
 
       <div class="admin-columns">
-        <section class="admin-panel">
+        <section class="admin-panel" id="adminOrdersSection">
           <div class="panel-heading">
             <div>
               <p class="eyebrow">ORDERS</p>
@@ -150,13 +263,27 @@
           <div id="adminOrders" class="admin-order-list"></div>
         </section>
 
-        <section class="admin-panel">
+        <section class="admin-panel" id="adminShortages">
           <div class="panel-heading">
             <div>
               <p class="eyebrow">SHORTAGES</p>
               <h2>缺书申请</h2>
             </div>
           </div>
+          <form id="adminShortageForm" class="inline-form">
+            <p class="panel-note">手工缺书 / 目录外询价登记</p>
+            <label>ISBN<input name="isbn" maxlength="20" placeholder="可留空"></label>
+            <label>书名<input name="title" maxlength="255" placeholder="目录外必填"></label>
+            <label>出版社<input name="publisher" maxlength="150"></label>
+            <label>数量<input name="quantity" type="number" min="1" value="1" required></label>
+            <label>供应商
+              <select name="supplierId" id="shortageSupplierSelect">
+                <option value="">暂不指定</option>
+              </select>
+            </label>
+            <label class="wide-field">备注<input name="note" maxlength="500"></label>
+            <button class="small-button primary" type="submit">登记缺书</button>
+          </form>
           <div class="purchase-toolbar">
             <select id="supplierSelect" aria-label="采购供应商"></select>
             <button id="createPurchaseButton" class="small-button primary">生成采购单</button>
@@ -165,7 +292,59 @@
         </section>
       </div>
 
-      <section class="admin-panel">
+      <section class="admin-panel" id="adminCustomers">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">CUSTOMERS</p>
+            <h2>顾客账户与信用</h2>
+          </div>
+          <span class="panel-note">收款入账、信用等级调整仅限管理员/销售</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>顾客</th>
+                <th>登录名</th>
+                <th>信用等级</th>
+                <th>余额</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="customerBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="admin-panel" id="adminSuppliers">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">SUPPLIER CATALOG</p>
+            <h2>供应商供书目录</h2>
+          </div>
+          <span class="panel-note">维护供货价、供应商书号和到货周期</span>
+        </div>
+        <div class="purchase-toolbar">
+          <select id="supplierCatalogSelect" aria-label="查看供应商目录"></select>
+          <button id="refreshSupplierCatalog" class="small-button">刷新目录</button>
+        </div>
+        <form id="supplierBookForm" class="inline-form">
+          <label>图书
+            <select name="bookId" id="supplierBookSelect" required></select>
+          </label>
+          <label>供应商书号<input name="supplierBookCode" maxlength="64"></label>
+          <label>供货价<input name="purchasePrice" type="number" min="0" step="0.01"></label>
+          <label>到货天数<input name="leadTimeDays" type="number" min="0" max="365" value="3"></label>
+          <label class="checkbox-field">
+            <input name="isActive" type="checkbox" checked> 启用供货
+          </label>
+          <button class="small-button primary" type="submit">保存供货关系</button>
+        </form>
+        <div id="supplierBookList" class="shortage-list"></div>
+      </section>
+
+      <section class="admin-panel" id="adminPurchase">
         <div class="panel-heading">
           <div>
             <p class="eyebrow">PURCHASE</p>
@@ -256,6 +435,101 @@
       </div>
       <p id="registerError" class="form-error" hidden></p>
       <button class="primary-button auth-submit" type="submit">创建账号</button>
+    </form>
+  </dialog>
+
+  <dialog id="profileDialog" class="auth-dialog">
+    <button class="dialog-close" data-close-profile aria-label="关闭">×</button>
+    <p class="eyebrow">MY PROFILE</p>
+    <h2>修改个人资料</h2>
+    <form id="profileForm" class="register-form">
+      <div class="form-grid">
+        <label>显示名称<input name="displayName" maxlength="80" required></label>
+        <label>手机号<input name="phone" maxlength="30"></label>
+        <label class="wide-field">电子邮箱<input name="email" type="email" maxlength="254"></label>
+      </div>
+      <p id="profileError" class="form-error" hidden></p>
+      <button class="primary-button auth-submit" type="submit">保存资料</button>
+    </form>
+  </dialog>
+
+  <dialog id="addressDialog" class="auth-dialog address-dialog">
+    <button class="dialog-close" data-close-address aria-label="关闭">×</button>
+    <p class="eyebrow">ADDRESS BOOK</p>
+    <h2>收货地址管理</h2>
+    <form id="addressForm" class="register-form">
+      <input type="hidden" name="addressId">
+      <div class="form-grid">
+        <label>收货人<input name="receiverName" maxlength="80" required></label>
+        <label>收货电话<input name="receiverPhone" maxlength="30" required></label>
+        <label>省/直辖市<input name="province" maxlength="60" required></label>
+        <label>城市<input name="city" maxlength="60" required></label>
+        <label>区县<input name="district" maxlength="60"></label>
+        <label class="wide-field">详细地址<input name="addressLine" maxlength="300" required></label>
+        <label class="checkbox-field">
+          <input name="isDefault" type="checkbox"> 设为默认地址
+        </label>
+      </div>
+      <p id="addressError" class="form-error" hidden></p>
+      <button class="primary-button auth-submit" type="submit">保存地址</button>
+    </form>
+    <div id="addressList" class="address-list"></div>
+  </dialog>
+
+  <dialog id="customerShortageDialog" class="auth-dialog">
+    <button class="dialog-close" data-close-shortage aria-label="关闭">×</button>
+    <p class="eyebrow">BOOK REQUEST</p>
+    <h2>找不到书？提交询价</h2>
+    <form id="customerShortageForm" class="register-form">
+      <div class="form-grid">
+        <label>ISBN<input name="isbn" maxlength="20" placeholder="可留空"></label>
+        <label>书名<input name="title" maxlength="255" placeholder="目录外必填"></label>
+        <label>出版社<input name="publisher" maxlength="150"></label>
+        <label>数量<input name="quantity" type="number" min="1" value="1" required></label>
+        <label class="wide-field">备注<input name="note" maxlength="500"></label>
+      </div>
+      <p id="customerShortageError" class="form-error" hidden></p>
+      <button class="primary-button auth-submit" type="submit">提交询价</button>
+    </form>
+  </dialog>
+
+  <dialog id="customerBalanceDialog" class="auth-dialog">
+    <button class="dialog-close" data-close-balance aria-label="关闭">×</button>
+    <p class="eyebrow">RECEIVE PAYMENT</p>
+    <h2>顾客收款 / 充值</h2>
+    <p id="balanceCustomerName" class="panel-note"></p>
+    <form id="customerBalanceForm" class="register-form">
+      <input type="hidden" name="customerId">
+      <div class="form-grid">
+        <label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" required></label>
+        <label>方式
+          <select name="paymentMethod">
+            <option value="CASH">现金</option>
+            <option value="CARD">银行卡</option>
+            <option value="ONLINE">在线支付</option>
+            <option value="TRANSFER">转账</option>
+          </select>
+        </label>
+        <label>流水号<input name="referenceNo" maxlength="64" placeholder="留空自动生成"></label>
+        <label class="wide-field">备注<input name="note" maxlength="500"></label>
+      </div>
+      <p id="customerBalanceError" class="form-error" hidden></p>
+      <button class="primary-button auth-submit" type="submit">确认入账</button>
+    </form>
+  </dialog>
+
+  <dialog id="customerCreditDialog" class="auth-dialog">
+    <button class="dialog-close" data-close-credit aria-label="关闭">×</button>
+    <p class="eyebrow">CREDIT LEVEL</p>
+    <h2>调整信用等级</h2>
+    <p id="creditCustomerName" class="panel-note"></p>
+    <form id="customerCreditForm" class="register-form">
+      <input type="hidden" name="customerId">
+      <label>信用等级
+        <select name="creditLevel" id="creditLevelSelect" required></select>
+      </label>
+      <p id="customerCreditError" class="form-error" hidden></p>
+      <button class="primary-button auth-submit" type="submit">保存信用等级</button>
     </form>
   </dialog>
 

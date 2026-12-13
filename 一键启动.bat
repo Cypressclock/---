@@ -24,11 +24,21 @@ if not exist ".runtime\mysql-app-password" (
 )
 set /p DB_PASSWORD=<".runtime\mysql-app-password"
 
+if not exist "tools\db-tunnel.mjs" (
+  echo [错误] 缺少 tools\db-tunnel.mjs
+  pause
+  exit /b 1
+)
+
+echo [1/4] 启动 WSL 数据库通道...
+wsl.exe -d Ubuntu2204 bash -lc "cd '/home/fangy/数据库大作业' && (pgrep -f '[d]b-tunnel.mjs' >/dev/null || (setsid nohup node tools/db-tunnel.mjs >/tmp/opencode/db-tunnel.log 2>&1 < /dev/null &))"
+timeout /t 1 >nul
+
 set "DB_USER=bookstore_app"
-set "DB_URL=jdbc:mysql://127.0.0.1:3306/online_bookstore?useSSL=false^&allowPublicKeyRetrieval=true^&serverTimezone=Asia/Shanghai^&useUnicode=true^&characterEncoding=utf8"
+set "DB_URL=jdbc:mysql://127.0.0.1:13306/online_bookstore?useSSL=false^&allowPublicKeyRetrieval=true^&serverTimezone=Asia/Shanghai^&useUnicode=true^&characterEncoding=utf8"
 set "WEB_ROOT=web"
 
-echo [1/3] 检查编译产物...
+echo [2/4] 检查编译产物...
 if not exist "build\classes\bookstore\App.class" (
   echo 首次运行，正在编译...
   if not exist "build\lib\mysql-connector-j.jar" (
@@ -49,10 +59,10 @@ if not exist "build\classes\bookstore\App.class" (
   echo 已编译，跳过。
 )
 
-echo [2/3] 启动服务器 %URL% ...
+echo [3/4] 启动服务器 %URL% ...
 start "网上书店服务器(关闭此窗口即停止)" "%JDK%\bin\java.exe" -cp "build\classes;build\lib\mysql-connector-j.jar" bookstore.App
 
-echo [3/3] 等待服务器就绪并打开浏览器...
+echo [4/4] 等待服务器就绪并打开浏览器...
 timeout /t 3 >nul
 start "" "%URL%"
 

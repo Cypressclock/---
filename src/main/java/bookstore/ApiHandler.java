@@ -85,6 +85,45 @@ public final class ApiHandler {
             AuthContext auth = authService.requireCustomer(request);
             return ok(service.addresses(auth.customerId()));
         }
+        if ("POST".equals(method) && "/api/customer/profile".equals(path)) {
+            AuthContext auth = authService.requireCustomer(request);
+            authService.requireCsrf(request, auth);
+            return ok(service.updateCustomerProfile(
+                auth.customerId(),
+                readJsonObject(request)
+            ));
+        }
+        if ("POST".equals(method) && "/api/customer/addresses".equals(path)) {
+            AuthContext auth = authService.requireCustomer(request);
+            authService.requireCsrf(request, auth);
+            return ok(service.saveAddress(auth.customerId(), readJsonObject(request)));
+        }
+        if ("POST".equals(method)
+            && path.matches("/api/customer/addresses/[^/]+/default")) {
+            AuthContext auth = authService.requireCustomer(request);
+            authService.requireCsrf(request, auth);
+            return ok(service.setDefaultAddress(
+                auth.customerId(),
+                Long.parseLong(path.split("/")[4])
+            ));
+        }
+        if ("POST".equals(method)
+            && path.matches("/api/customer/addresses/[^/]+/delete")) {
+            AuthContext auth = authService.requireCustomer(request);
+            authService.requireCsrf(request, auth);
+            return ok(service.deleteAddress(
+                auth.customerId(),
+                Long.parseLong(path.split("/")[4])
+            ));
+        }
+        if ("POST".equals(method) && "/api/customer/shortages".equals(path)) {
+            AuthContext auth = authService.requireCustomer(request);
+            authService.requireCsrf(request, auth);
+            return HttpResponse.json(
+                service.createShortage(auth.customerId(), readJsonObject(request)),
+                201
+            );
+        }
         if ("GET".equals(method) && "/api/customer/orders".equals(path)) {
             AuthContext auth = authService.requireCustomer(request);
             return ok(service.customerOrders(auth.customerId()));
@@ -132,6 +171,22 @@ public final class ApiHandler {
         if ("GET".equals(method) && "/api/admin/inventory".equals(path)) {
             return ok(service.inventory());
         }
+        if ("GET".equals(method) && "/api/admin/publishers".equals(path)) {
+            return ok(service.publishers());
+        }
+        if ("POST".equals(method) && "/api/admin/books/cover".equals(path)) {
+            auth = authService.requireStaff(request, "ADMIN", "CATALOG", "WAREHOUSE");
+            authService.requireCsrf(request, auth);
+            return HttpResponse.json(service.saveBookCover(readJsonObject(request)), 201);
+        }
+        if ("POST".equals(method) && "/api/admin/books".equals(path)) {
+            auth = authService.requireStaff(request, "ADMIN", "CATALOG", "WAREHOUSE");
+            authService.requireCsrf(request, auth);
+            return HttpResponse.json(
+                service.createBook(auth.staffId(), readJsonObject(request)),
+                201
+            );
+        }
         if ("GET".equals(method) && "/api/admin/orders".equals(path)) {
             return ok(service.adminOrders());
         }
@@ -147,6 +202,54 @@ public final class ApiHandler {
         if ("GET".equals(method) && "/api/admin/customers".equals(path)) {
             authService.requireStaff(request, "ADMIN", "SALES");
             return ok(service.adminCustomers());
+        }
+        if ("GET".equals(method) && "/api/admin/credit-policies".equals(path)) {
+            authService.requireStaff(request, "ADMIN", "SALES");
+            return ok(service.creditPolicies());
+        }
+        if ("GET".equals(method) && "/api/admin/series".equals(path)) {
+            return ok(service.bookSeries());
+        }
+        if ("GET".equals(method) && "/api/admin/supplier-books".equals(path)) {
+            long supplierId = Long.parseLong(
+                queryParameter(request.rawQuery(), "supplierId")
+            );
+            return ok(service.supplierBooks(supplierId));
+        }
+        if ("POST".equals(method) && "/api/admin/supplier-books".equals(path)) {
+            AuthContext staff = authService.requireStaff(
+                request, "ADMIN", "PURCHASE", "CATALOG"
+            );
+            authService.requireCsrf(request, staff);
+            return ok(service.saveSupplierBook(readJsonObject(request)));
+        }
+        if ("POST".equals(method) && "/api/admin/shortages".equals(path)) {
+            AuthContext staff = authService.requireStaff(
+                request, "ADMIN", "SALES", "PURCHASE"
+            );
+            authService.requireCsrf(request, staff);
+            return HttpResponse.json(
+                service.createShortage(null, readJsonObject(request)),
+                201
+            );
+        }
+        if ("POST".equals(method)
+            && path.matches("/api/admin/customers/[^/]+/balance")) {
+            AuthContext staff = authService.requireStaff(request, "ADMIN", "SALES");
+            authService.requireCsrf(request, staff);
+            return ok(service.rechargeCustomer(
+                Long.parseLong(path.split("/")[4]),
+                readJsonObject(request)
+            ));
+        }
+        if ("POST".equals(method)
+            && path.matches("/api/admin/customers/[^/]+/credit")) {
+            AuthContext staff = authService.requireStaff(request, "ADMIN", "SALES");
+            authService.requireCsrf(request, staff);
+            return ok(service.updateCustomerCredit(
+                Long.parseLong(path.split("/")[4]),
+                readJsonObject(request)
+            ));
         }
         if ("POST".equals(method) && "/api/admin/purchase-orders".equals(path)) {
             auth = authService.requireStaff(request, "ADMIN", "PURCHASE");

@@ -31,7 +31,7 @@ JDK 阻塞式 HTTP 服务
 OrderService
   │ JDBC PreparedStatement + 显式事务 + 行锁
   ▼
-MySQL 8
+MySQL 8.0+/9.x
   ├─ 29 张 InnoDB 业务表
   ├─ 3 个聚合视图
   ├─ 2 个数量限制触发器
@@ -77,7 +77,9 @@ docs/                      需求和验证文档
 .\scripts\run.ps1
 ```
 
-默认地址：`http://127.0.0.1:8080`
+默认地址：`http://127.0.0.1:8091`
+
+Windows 端连接 WSL2 MySQL 时，`一键启动.bat` 会启动 `tools/db-tunnel.mjs`，将 `127.0.0.1:13306` 转发到 WSL 内的 `127.0.0.1:3306`。
 
 也可以指定端口：
 
@@ -97,7 +99,11 @@ docs/                      需求和验证文档
 | GET | `/api/auth/me` | 当前会话和 CSRF Token |
 | POST | `/api/auth/logout` | 退出登录 |
 | GET | `/api/customer/profile` | 当前顾客资料、信用和余额 |
+| POST | `/api/customer/profile` | 修改当前顾客资料 |
 | GET | `/api/customer/addresses` | 当前顾客地址 |
+| POST | `/api/customer/addresses` | 新增或修改地址 |
+| POST | `/api/customer/addresses/{id}/default` | 设置默认地址 |
+| POST | `/api/customer/addresses/{id}/delete` | 软删除地址 |
 | GET | `/api/customer/orders` | 当前顾客订单、明细和物流 |
 | POST | `/api/orders` | 创建订单并预留库存 |
 | POST | `/api/orders/{orderNo}/pay` | 付款，支持幂等键 |
@@ -107,7 +113,14 @@ docs/                      需求和验证文档
 | GET | `/api/admin/inventory` | 库存与最低库存预警 |
 | GET | `/api/admin/orders` | 全部订单 |
 | GET | `/api/admin/shortages` | 开放缺书记录 |
+| POST | `/api/admin/shortages` | 后台登记目录内或缺书询价 |
+| POST | `/api/customer/shortages` | 顾客提交目录外缺书询价 |
 | GET | `/api/admin/suppliers` | 供应商 |
+| GET/POST | `/api/admin/supplier-books` | 查询或保存供应商供书目录 |
+| GET | `/api/admin/series` | 丛书列表 |
+| GET | `/api/admin/credit-policies` | 五级信用策略 |
+| POST | `/api/admin/customers/{id}/balance` | 后台收款/充值 |
+| POST | `/api/admin/customers/{id}/credit` | 调整顾客信用等级 |
 | GET | `/api/admin/purchase-orders` | 采购单及到货进度 |
 | POST | `/api/admin/purchase-orders` | 由开放缺书生成采购单 |
 | POST | `/api/admin/purchase-orders/{no}/receive` | 到货入库并分配缺货订单 |

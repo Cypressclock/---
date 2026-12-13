@@ -213,11 +213,12 @@ CREATE TABLE IF NOT EXISTS customer_address (
     district           VARCHAR(60) NULL,
     address_line       VARCHAR(300) NOT NULL,
     is_default         BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active          BOOLEAN NOT NULL DEFAULT TRUE,
     created_at         DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at         DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
                             ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (address_id),
-    KEY idx_customer_address_customer (customer_id, is_default),
+    KEY idx_customer_address_customer (customer_id, is_active, is_default),
     CONSTRAINT fk_customer_address_customer
         FOREIGN KEY (customer_id) REFERENCES customer (customer_id)
 ) ENGINE = InnoDB
@@ -331,7 +332,10 @@ CREATE TABLE IF NOT EXISTS inventory (
 
 CREATE TABLE IF NOT EXISTS shortage_request (
     shortage_id        BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    book_id            BIGINT UNSIGNED NOT NULL,
+    book_id            BIGINT UNSIGNED NULL,
+    requested_isbn     VARCHAR(20) NULL,
+    requested_title    VARCHAR(255) NULL,
+    requested_publisher VARCHAR(150) NULL,
     customer_id        BIGINT UNSIGNED NULL,
     supplier_id        BIGINT UNSIGNED NULL,
     source             VARCHAR(20) NOT NULL,

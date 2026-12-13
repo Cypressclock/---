@@ -36,6 +36,88 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
+-- 目录外缺书登记：允许不关联已有图书，并记录询价书目信息
+SET @book_nullable := (
+    SELECT is_nullable
+      FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = 'shortage_request'
+       AND column_name = 'book_id'
+);
+SET @sql := IF(
+    @book_nullable = 'NO',
+    'ALTER TABLE shortage_request MODIFY COLUMN book_id BIGINT UNSIGNED NULL',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @has_requested_isbn := (
+    SELECT COUNT(*)
+      FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = 'shortage_request'
+       AND column_name = 'requested_isbn'
+);
+SET @sql := IF(
+    @has_requested_isbn = 0,
+    'ALTER TABLE shortage_request ADD COLUMN requested_isbn VARCHAR(20) NULL AFTER book_id',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @has_requested_title := (
+    SELECT COUNT(*)
+      FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = 'shortage_request'
+       AND column_name = 'requested_title'
+);
+SET @sql := IF(
+    @has_requested_title = 0,
+    'ALTER TABLE shortage_request ADD COLUMN requested_title VARCHAR(255) NULL AFTER requested_isbn',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @has_requested_publisher := (
+    SELECT COUNT(*)
+      FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = 'shortage_request'
+       AND column_name = 'requested_publisher'
+);
+SET @sql := IF(
+    @has_requested_publisher = 0,
+    'ALTER TABLE shortage_request ADD COLUMN requested_publisher VARCHAR(150) NULL AFTER requested_title',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- 收货地址软删除，避免历史订单引用被物理删除
+SET @has_address_active := (
+    SELECT COUNT(*)
+      FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = 'customer_address'
+       AND column_name = 'is_active'
+);
+SET @sql := IF(
+    @has_address_active = 0,
+    'ALTER TABLE customer_address ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT TRUE AFTER is_default',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
 -- 缺书与订单明细、采购单的关联
 SET @has_order_item := (
     SELECT COUNT(*)

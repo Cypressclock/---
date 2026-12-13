@@ -1,7 +1,11 @@
 package bookstore;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -11,6 +15,7 @@ import java.sql.Types;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,6 +28,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class OrderService {
     private static final DateTimeFormatter NUMBER_TIME =
         DateTimeFormatter.ofPattern("yyyyMMddHHmmss", Locale.ROOT);
+    private static final int MAX_COVER_BYTES = 5 * 1024 * 1024;
 
     public Map<String, Object> health() throws SQLException {
         try (Connection connection = Database.open();
@@ -48,7 +54,7 @@ public final class OrderService {
         String like = "%" + search + "%";
         String sql = """
             SELECT book_id, isbn, title, publisher_name, series_name,
-                   author_list, keyword_list, price, status,
+                   author_list, keyword_list, price, status, cover_url,
                    total_on_hand, total_reserved, available_quantity
               FROM v_book_catalog
              WHERE status IN ('ON_SALE', 'PREORDER')
@@ -84,12 +90,344 @@ public final class OrderService {
                 book.put("keywords", resultSet.getString("keyword_list"));
                 book.put("price", resultSet.getBigDecimal("price"));
                 book.put("status", resultSet.getString("status"));
+                book.put("coverUrl", resultSet.getString("cover_url"));
                 book.put("onHand", resultSet.getInt("total_on_hand"));
                 book.put("reserved", resultSet.getInt("total_reserved"));
                 book.put("available", resultSet.getInt("available_quantity"));
                 book.put("coverTone", (int) (bookId % 6));
                 return book;
             });
+        }
+    }
+
+    public List<Map<String, Object>> publishers() throws SQLException {
+        String sql = """
+            SELECT publisher_id, publisher_code, publisher_name
+              FROM publisher
+             ORDER BY publisher_name
+            """;
+        try (Connection connection = Database.open();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            return queryMaps(statement, resultSet -> orderedMap(
+                "publisherId", resultSet.getLong("publisher_id"),
+                "publisherCode", resultSet.getString("publisher_code"),
+                "publisherName", resultSet.getString("publisher_name")
+            ));
+        }
+    }
+
+    public Map<String, Object> saveBookCover(Map<String, Object> request)
+        throws IOException {
+        String dataUrl = Json.string(request, "dataUrl");
+        if (dataUrl == null || !dataUrl.startsWith("data:image/")) {
+            throw new ApiException(400, "请上传有效的图片文件");
+        }
+        int comma = dataUrl.indexOf(',');
+        if (comma < 0) {
+            throw new ApiException(400, "图片数据格式不正确");
+        }
+        String metadata = dataUrl.substring(5, comma);
+        String base64 = dataUrl.substring(comma + 1);
+        String extension;
+        if (metadata.startsWith("image/jpeg")) {
+            extension = ".jpg";
+        } else if (metadata.startsWith("image/png")) {
+            extension = ".png";
+        } else if (metadata.startsWith("image/webp")) {
+            extension = ".webp";
+        } else if (metadata.startsWith("image/gif")) {
+            extension = ".gif";
+        } else {
+            throw new ApiException(400, "仅支持 JPG、PNG、WebP 或 GIF 封面");
+        }
+        if (!metadata.endsWith(";base64")) {
+            throw new ApiException(400, "图片编码格式不正确");
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(base64);
+        } catch (IllegalArgumentException exception) {
+            throw new ApiException(400, "图片数据损坏，请重新上传");
+        }
+        if (bytes.length == 0) {
+            throw new ApiException(400, "封面文件为空");
+        }
+        if (bytes.length > MAX_COVER_BYTES) {
+            throw new ApiException(400, "封面不能超过 5MB");
+        }
+        Path uploadRoot = Path.of(
+            System.getenv().getOrDefault("WEB_ROOT", "web")
+        ).toAbsolutePath().resolve("uploads");
+        Files.createDirectories(uploadRoot);
+        String fileName = UUID.randomUUID().toString().replace("-", "") + extension;
+        Files.write(
+            uploadRoot.resolve(fileName),
+            bytes,
+            StandardOpenOption.CREATE_NEW
+        );
+        return orderedMap(
+            "coverUrl", "/uploads/" + fileName,
+            "size", bytes.length
+        );
+    }
+
+    public Map<String, Object> createBook(long staffId, Map<String, Object> request)
+        throws SQLException {
+        String isbn = requiredText(request, "isbn", 20, "ISBN");
+        String title = requiredText(request, "title", 255, "书名");
+        String publisherName = requiredText(request, "publisherName", 150, "出版社");
+        String seriesName = optionalText(request, "seriesName", 150);
+        if (seriesName != null && seriesName.isBlank()) {
+            seriesName = null;
+        }
+        Long supplierId = optionalLong(request, "supplierId");
+        String supplierBookCode = optionalText(request, "supplierBookCode", 64);
+        if (supplierBookCode != null && supplierBookCode.isBlank()) {
+            supplierBookCode = null;
+        }
+        BigDecimal supplierPurchasePrice = optionalDecimal(
+            request, "purchasePrice", "供货价"
+        );
+        if (supplierPurchasePrice != null
+            && supplierPurchasePrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException(400, "供货价不能为负数");
+        }
+        int supplierLeadTimeDays = intField(
+            request, "leadTimeDays", 3, "到货天数", 0, 365
+        );
+        String coverUrl = optionalText(request, "coverUrl", 1024);
+        if (coverUrl != null && !coverUrl.isBlank()
+            && !coverUrl.matches("/uploads/[A-Za-z0-9._-]+")) {
+            throw new ApiException(400, "封面地址无效，请重新上传");
+        }
+        if (coverUrl != null && coverUrl.isBlank()) {
+            coverUrl = null;
+        }
+        BigDecimal price = decimalField(request, "price", "定价");
+        if (price.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException(400, "定价不能为负数");
+        }
+        if (price.compareTo(new BigDecimal("99999999.99")) > 0) {
+            throw new ApiException(400, "定价超出允许范围");
+        }
+        if (price.scale() > 2) {
+            throw new ApiException(400, "定价最多保留两位小数");
+        }
+        String status = optionalText(request, "status", 20);
+        if (status == null || status.isBlank()) {
+            status = "ON_SALE";
+        }
+        if (!List.of("ON_SALE", "PREORDER", "OFF_SALE").contains(status)) {
+            throw new ApiException(400, "上架状态无效");
+        }
+        String publicationDate = optionalText(request, "publicationDate", 10);
+        if (publicationDate != null && !publicationDate.isBlank()) {
+            try {
+                java.time.LocalDate.parse(publicationDate);
+            } catch (java.time.format.DateTimeParseException exception) {
+                throw new ApiException(400, "出版日期格式应为 YYYY-MM-DD");
+            }
+        } else {
+            publicationDate = null;
+        }
+        String contents = optionalText(request, "tableOfContents", 4000);
+        int initialStock = intField(request, "initialStock", 0, "初始库存", 0, 1_000_000);
+        int minStock = intField(request, "minStock", 0, "最低库存", 0, 1_000_000);
+        List<String> authors = splitText(request, "authors", "[,，、;；/\\n]+", 4, 120, "作者");
+        List<String> keywords = splitText(request, "keywords", "[,，、;；/\\n]+", 10, 50, "关键词");
+
+        Connection connection = Database.open();
+        boolean committed = false;
+        try {
+            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+            connection.setAutoCommit(false);
+
+            try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT book_id FROM book WHERE isbn = ? FOR UPDATE"
+            )) {
+                statement.setString(1, isbn);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (resultSet.next()) {
+                        throw new ApiException(409, "ISBN " + isbn + " 已登记，请勿重复添加");
+                    }
+                }
+            }
+
+            if (supplierId != null) {
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    SELECT supplier_id FROM supplier
+                     WHERE supplier_id = ? AND status = 'ACTIVE'
+                    """)) {
+                    statement.setLong(1, supplierId);
+                    try (ResultSet resultSet = statement.executeQuery()) {
+                        if (!resultSet.next()) {
+                            throw new ApiException(400, "供应商不存在或已停用");
+                        }
+                    }
+                }
+            }
+            long publisherId = ensurePublisher(connection, publisherName);
+            Long seriesId = seriesName == null
+                ? null
+                : ensureSeries(connection, seriesName);
+            long bookId;
+            try (PreparedStatement statement = connection.prepareStatement("""
+                INSERT INTO book (
+                    isbn, title, publisher_id, series_id, price, publication_date,
+                    table_of_contents, cover_url, status
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, Statement.RETURN_GENERATED_KEYS)) {
+                statement.setString(1, isbn);
+                statement.setString(2, title);
+                statement.setLong(3, publisherId);
+                if (seriesId == null) {
+                    statement.setNull(4, Types.BIGINT);
+                } else {
+                    statement.setLong(4, seriesId);
+                }
+                statement.setBigDecimal(5, price);
+                if (publicationDate == null) {
+                    statement.setNull(6, Types.DATE);
+                } else {
+                    statement.setString(6, publicationDate);
+                }
+                if (contents == null || contents.isBlank()) {
+                    statement.setNull(7, Types.VARCHAR);
+                } else {
+                    statement.setString(7, contents);
+                }
+                if (coverUrl == null) {
+                    statement.setNull(8, Types.VARCHAR);
+                } else {
+                    statement.setString(8, coverUrl);
+                }
+                statement.setString(9, status);
+                statement.executeUpdate();
+                try (ResultSet keys = statement.getGeneratedKeys()) {
+                    keys.next();
+                    bookId = keys.getLong(1);
+                }
+            }
+
+            for (int index = 0; index < authors.size(); index++) {
+                long authorId = ensureAuthor(connection, authors.get(index));
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    INSERT INTO book_author (book_id, author_order, author_id)
+                    VALUES (?, ?, ?)
+                    """)) {
+                    statement.setLong(1, bookId);
+                    statement.setInt(2, index + 1);
+                    statement.setLong(3, authorId);
+                    statement.executeUpdate();
+                }
+            }
+
+            for (int index = 0; index < keywords.size(); index++) {
+                long keywordId = ensureKeyword(connection, keywords.get(index));
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    INSERT INTO book_keyword (book_id, keyword_order, keyword_id)
+                    VALUES (?, ?, ?)
+                    """)) {
+                    statement.setLong(1, bookId);
+                    statement.setInt(2, index + 1);
+                    statement.setLong(3, keywordId);
+                    statement.executeUpdate();
+                }
+            }
+
+            long locationId = ensureLocation(connection, "MAIN-A");
+            try (PreparedStatement statement = connection.prepareStatement("""
+                INSERT INTO inventory (
+                    book_id, location_id, quantity_on_hand, quantity_reserved, min_stock
+                )
+                VALUES (?, ?, ?, 0, ?)
+                """)) {
+                statement.setLong(1, bookId);
+                statement.setLong(2, locationId);
+                statement.setInt(3, initialStock);
+                statement.setInt(4, minStock);
+                statement.executeUpdate();
+            }
+
+            if (initialStock > 0) {
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    INSERT INTO inventory_movement (
+                        book_id, location_id, movement_type, quantity_change,
+                        reference_type, reference_id, operator_staff_id, note
+                    )
+                    VALUES (?, ?, 'ADJUSTMENT', ?, 'BOOK_REGISTER', ?, ?, '新书登记初始入库')
+                    """)) {
+                    statement.setLong(1, bookId);
+                    statement.setLong(2, locationId);
+                    statement.setInt(3, initialStock);
+                    statement.setLong(4, bookId);
+                    statement.setLong(5, staffId);
+                    statement.executeUpdate();
+                }
+            }
+
+            BigDecimal purchasePrice = supplierPurchasePrice;
+            if (supplierId != null) {
+                if (purchasePrice == null) {
+                    purchasePrice = price.multiply(new BigDecimal("0.68"))
+                        .setScale(2, RoundingMode.HALF_UP);
+                }
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    INSERT INTO book_supplier (
+                        book_id, supplier_id, supplier_book_code,
+                        purchase_price, lead_time_days, is_active
+                    )
+                    VALUES (?, ?, ?, ?, ?, TRUE)
+                    ON DUPLICATE KEY UPDATE
+                        supplier_book_code = VALUES(supplier_book_code),
+                        purchase_price = VALUES(purchase_price),
+                        lead_time_days = VALUES(lead_time_days),
+                        is_active = TRUE
+                    """)) {
+                    statement.setLong(1, bookId);
+                    statement.setLong(2, supplierId);
+                    if (supplierBookCode == null) {
+                        statement.setNull(3, Types.VARCHAR);
+                    } else {
+                        statement.setString(3, supplierBookCode);
+                    }
+                    statement.setBigDecimal(4, purchasePrice);
+                    statement.setInt(5, supplierLeadTimeDays);
+                    statement.executeUpdate();
+                }
+            }
+
+            connection.commit();
+            committed = true;
+            return orderedMap(
+                "bookId", bookId,
+                "isbn", isbn,
+                "title", title,
+                "publisherName", publisherName,
+                "seriesName", seriesName,
+                "supplierId", supplierId,
+                "authorCount", authors.size(),
+                "keywordCount", keywords.size(),
+                "initialStock", initialStock,
+                "minStock", minStock,
+                "coverUrl", coverUrl,
+                "locationCode", "MAIN-A",
+                "message", "新书《" + title + "》已登记"
+            );
+        } catch (SQLException exception) {
+            if (exception.getErrorCode() == 1062) {
+                throw new ApiException(409, "ISBN、出版社或丛书编码已存在，请检查后重试");
+            }
+            throw exception;
+        } catch (RuntimeException exception) {
+            rollbackQuietly(connection);
+            throw exception;
+        } finally {
+            if (!committed) {
+                rollbackQuietly(connection);
+            }
+            connection.close();
         }
     }
 
@@ -122,12 +460,306 @@ public final class OrderService {
         }
     }
 
+    public Map<String, Object> updateCustomerProfile(
+        long customerId,
+        Map<String, Object> request
+    ) throws SQLException {
+        String displayName = requiredText(request, "displayName", 80, "称呼");
+        String email = optionalText(request, "email", 254);
+        if (email != null && email.isBlank()) {
+            email = null;
+        }
+        if (email != null && !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            throw new ApiException(400, "邮箱格式不正确");
+        }
+        String phone = optionalText(request, "phone", 30);
+        if (phone != null && phone.isBlank()) {
+            phone = null;
+        }
+        try (Connection connection = Database.open();
+             PreparedStatement statement = connection.prepareStatement("""
+                 UPDATE customer
+                    SET display_name = ?, email = ?, phone = ?
+                  WHERE customer_id = ?
+                 """)) {
+            statement.setString(1, displayName);
+            if (email == null) {
+                statement.setNull(2, Types.VARCHAR);
+            } else {
+                statement.setString(2, email);
+            }
+            if (phone == null) {
+                statement.setNull(3, Types.VARCHAR);
+            } else {
+                statement.setString(3, phone);
+            }
+            statement.setLong(4, customerId);
+            if (statement.executeUpdate() == 0) {
+                throw new ApiException(404, "顾客不存在");
+            }
+        } catch (SQLException exception) {
+            if (exception.getErrorCode() == 1062) {
+                throw new ApiException(409, "该邮箱已被其他顾客使用");
+            }
+            throw exception;
+        }
+        return customerProfile(customerId);
+    }
+
+    public List<Map<String, Object>> saveAddress(
+        long customerId,
+        Map<String, Object> request
+    ) throws SQLException {
+        Long addressId = optionalLong(request, "addressId");
+        String receiverName = requiredText(request, "receiverName", 80, "收货人");
+        String receiverPhone = requiredText(request, "receiverPhone", 30, "联系电话");
+        String province = requiredText(request, "province", 60, "省份");
+        String city = requiredText(request, "city", 60, "城市");
+        String district = optionalText(request, "district", 60);
+        if (district != null && district.isBlank()) {
+            district = null;
+        }
+        String addressLine = requiredText(request, "addressLine", 300, "详细地址");
+        boolean isDefault = booleanField(request, "isDefault", false);
+
+        Connection connection = Database.open();
+        boolean committed = false;
+        try {
+            connection.setAutoCommit(false);
+            if (addressId != null) {
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    SELECT address_id FROM customer_address
+                     WHERE address_id = ? AND customer_id = ? AND is_active = TRUE
+                     FOR UPDATE
+                    """)) {
+                    statement.setLong(1, addressId);
+                    statement.setLong(2, customerId);
+                    try (ResultSet resultSet = statement.executeQuery()) {
+                        if (!resultSet.next()) {
+                            throw new ApiException(404, "收货地址不存在");
+                        }
+                    }
+                }
+            }
+            if (isDefault) {
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    UPDATE customer_address SET is_default = FALSE
+                     WHERE customer_id = ?
+                    """)) {
+                    statement.setLong(1, customerId);
+                    statement.executeUpdate();
+                }
+            }
+            long savedId;
+            if (addressId == null) {
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    INSERT INTO customer_address (
+                        customer_id, receiver_name, receiver_phone, province,
+                        city, district, address_line, is_default
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, Statement.RETURN_GENERATED_KEYS)) {
+                    statement.setLong(1, customerId);
+                    statement.setString(2, receiverName);
+                    statement.setString(3, receiverPhone);
+                    statement.setString(4, province);
+                    statement.setString(5, city);
+                    if (district == null) {
+                        statement.setNull(6, Types.VARCHAR);
+                    } else {
+                        statement.setString(6, district);
+                    }
+                    statement.setString(7, addressLine);
+                    statement.setBoolean(8, isDefault);
+                    statement.executeUpdate();
+                    try (ResultSet keys = statement.getGeneratedKeys()) {
+                        keys.next();
+                        savedId = keys.getLong(1);
+                    }
+                }
+            } else {
+                savedId = addressId;
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    UPDATE customer_address
+                       SET receiver_name = ?, receiver_phone = ?, province = ?,
+                           city = ?, district = ?, address_line = ?, is_default = ?
+                     WHERE address_id = ? AND customer_id = ?
+                    """)) {
+                    statement.setString(1, receiverName);
+                    statement.setString(2, receiverPhone);
+                    statement.setString(3, province);
+                    statement.setString(4, city);
+                    if (district == null) {
+                        statement.setNull(5, Types.VARCHAR);
+                    } else {
+                        statement.setString(5, district);
+                    }
+                    statement.setString(6, addressLine);
+                    statement.setBoolean(7, isDefault);
+                    statement.setLong(8, savedId);
+                    statement.setLong(9, customerId);
+                    statement.executeUpdate();
+                }
+            }
+            try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT COUNT(*) FROM customer_address
+                 WHERE customer_id = ? AND is_active = TRUE AND is_default = TRUE
+                """)) {
+                statement.setLong(1, customerId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    resultSet.next();
+                    if (resultSet.getInt(1) == 0) {
+                        try (PreparedStatement update = connection.prepareStatement("""
+                            UPDATE customer_address SET is_default = TRUE
+                             WHERE address_id = ? AND customer_id = ?
+                            """)) {
+                            update.setLong(1, savedId);
+                            update.setLong(2, customerId);
+                            update.executeUpdate();
+                        }
+                    }
+                }
+            }
+            connection.commit();
+            committed = true;
+        } catch (RuntimeException | SQLException exception) {
+            rollbackQuietly(connection);
+            throw exception;
+        } finally {
+            if (!committed) {
+                rollbackQuietly(connection);
+            }
+            connection.close();
+        }
+        return addresses(customerId);
+    }
+
+    public List<Map<String, Object>> setDefaultAddress(
+        long customerId,
+        long addressId
+    ) throws SQLException {
+        Connection connection = Database.open();
+        boolean committed = false;
+        try {
+            connection.setAutoCommit(false);
+            try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT address_id FROM customer_address
+                 WHERE address_id = ? AND customer_id = ? AND is_active = TRUE
+                 FOR UPDATE
+                """)) {
+                statement.setLong(1, addressId);
+                statement.setLong(2, customerId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (!resultSet.next()) {
+                        throw new ApiException(404, "收货地址不存在");
+                    }
+                }
+            }
+            try (PreparedStatement statement = connection.prepareStatement("""
+                UPDATE customer_address SET is_default = FALSE
+                 WHERE customer_id = ?
+                """)) {
+                statement.setLong(1, customerId);
+                statement.executeUpdate();
+            }
+            try (PreparedStatement statement = connection.prepareStatement("""
+                UPDATE customer_address SET is_default = TRUE
+                 WHERE address_id = ? AND customer_id = ?
+                """)) {
+                statement.setLong(1, addressId);
+                statement.setLong(2, customerId);
+                statement.executeUpdate();
+            }
+            connection.commit();
+            committed = true;
+        } catch (RuntimeException | SQLException exception) {
+            rollbackQuietly(connection);
+            throw exception;
+        } finally {
+            if (!committed) {
+                rollbackQuietly(connection);
+            }
+            connection.close();
+        }
+        return addresses(customerId);
+    }
+
+    public List<Map<String, Object>> deleteAddress(
+        long customerId,
+        long addressId
+    ) throws SQLException {
+        Connection connection = Database.open();
+        boolean committed = false;
+        try {
+            connection.setAutoCommit(false);
+            int total;
+            try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT COUNT(*) FROM customer_address
+                 WHERE customer_id = ? AND is_active = TRUE
+                """)) {
+                statement.setLong(1, customerId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    resultSet.next();
+                    total = resultSet.getInt(1);
+                }
+            }
+            if (total <= 1) {
+                throw new ApiException(400, "至少保留一个收货地址");
+            }
+            boolean wasDefault;
+            try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT is_default FROM customer_address
+                 WHERE address_id = ? AND customer_id = ? AND is_active = TRUE
+                 FOR UPDATE
+                """)) {
+                statement.setLong(1, addressId);
+                statement.setLong(2, customerId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (!resultSet.next()) {
+                        throw new ApiException(404, "收货地址不存在");
+                    }
+                    wasDefault = resultSet.getBoolean(1);
+                }
+            }
+            try (PreparedStatement statement = connection.prepareStatement("""
+                UPDATE customer_address
+                   SET is_active = FALSE, is_default = FALSE
+                 WHERE address_id = ? AND customer_id = ?
+                """)) {
+                statement.setLong(1, addressId);
+                statement.setLong(2, customerId);
+                statement.executeUpdate();
+            }
+            if (wasDefault) {
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    UPDATE customer_address SET is_default = TRUE
+                     WHERE customer_id = ? AND is_active = TRUE
+                     ORDER BY address_id LIMIT 1
+                    """)) {
+                    statement.setLong(1, customerId);
+                    statement.executeUpdate();
+                }
+            }
+            connection.commit();
+            committed = true;
+        } catch (RuntimeException | SQLException exception) {
+            rollbackQuietly(connection);
+            throw exception;
+        } finally {
+            if (!committed) {
+                rollbackQuietly(connection);
+            }
+            connection.close();
+        }
+        return addresses(customerId);
+    }
+
     public List<Map<String, Object>> addresses(long customerId) throws SQLException {
         String sql = """
             SELECT address_id, receiver_name, receiver_phone, province, city,
                    district, address_line, is_default
               FROM customer_address
-             WHERE customer_id = ?
+             WHERE customer_id = ? AND is_active = TRUE
              ORDER BY is_default DESC, address_id
             """;
         try (Connection connection = Database.open();
@@ -183,11 +815,16 @@ public final class OrderService {
     public List<Map<String, Object>> shortages() throws SQLException {
         String sql = """
             SELECT sr.shortage_id, sr.source, sr.requested_quantity, sr.status,
-                   sr.registered_at, b.book_id, b.title,
-                   c.display_name AS customer_name
+                   sr.registered_at, sr.book_id, sr.requested_isbn,
+                   sr.requested_title, sr.requested_publisher,
+                   COALESCE(b.isbn, sr.requested_isbn) AS isbn,
+                   COALESCE(b.title, sr.requested_title) AS title,
+                   s.supplier_name, c.display_name AS customer_name
               FROM shortage_request AS sr
-              JOIN book AS b
+              LEFT JOIN book AS b
                 ON b.book_id = sr.book_id
+              LEFT JOIN supplier AS s
+                ON s.supplier_id = sr.supplier_id
               LEFT JOIN customer AS c
                 ON c.customer_id = sr.customer_id
              WHERE sr.status IN ('OPEN', 'ORDERED')
@@ -197,6 +834,7 @@ public final class OrderService {
         try (Connection connection = Database.open();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             return queryMaps(statement, resultSet -> {
+                Object bookId = resultSet.getObject("book_id");
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("shortageId", resultSet.getLong("shortage_id"));
                 row.put("source", resultSet.getString("source"));
@@ -204,12 +842,180 @@ public final class OrderService {
                 row.put("status", resultSet.getString("status"));
                 row.put("registeredAt", resultSet.getTimestamp("registered_at")
                     .toLocalDateTime().toString());
-                row.put("bookId", resultSet.getLong("book_id"));
+                row.put("bookId", bookId);
+                row.put("isbn", resultSet.getString("isbn"));
                 row.put("title", resultSet.getString("title"));
+                row.put("publisher", resultSet.getString("requested_publisher"));
+                row.put("supplierName", resultSet.getString("supplier_name"));
                 row.put("customerName", resultSet.getString("customer_name"));
+                row.put("catalogBook", bookId != null);
                 return row;
             });
         }
+    }
+
+    public Map<String, Object> createShortage(
+        Long customerId,
+        Map<String, Object> request
+    ) throws SQLException {
+        Long bookId = optionalLong(request, "bookId");
+        String isbn = optionalText(request, "isbn", 20);
+        if (isbn != null && isbn.isBlank()) {
+            isbn = null;
+        }
+        if (bookId == null && isbn != null) {
+            try (Connection connection = Database.open();
+                 PreparedStatement statement = connection.prepareStatement("""
+                     SELECT book_id FROM book WHERE isbn = ?
+                     """)) {
+                statement.setString(1, isbn);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (resultSet.next()) {
+                        bookId = resultSet.getLong(1);
+                    }
+                }
+            }
+        }
+        String title = optionalText(request, "title", 255);
+        if (title != null && title.isBlank()) {
+            title = null;
+        }
+        String publisher = optionalText(request, "publisher", 150);
+        if (publisher != null && publisher.isBlank()) {
+            publisher = null;
+        }
+        Long supplierId = optionalLong(request, "supplierId");
+        int quantity = intField(request, "quantity", 0, "需求数量", 1, 100_000);
+        String note = optionalText(request, "note", 500);
+        if (note != null && note.isBlank()) {
+            note = null;
+        }
+
+        if (bookId != null) {
+            try (Connection connection = Database.open();
+                 PreparedStatement statement = connection.prepareStatement("""
+                     SELECT b.title, b.isbn, p.publisher_name
+                       FROM book AS b
+                       LEFT JOIN publisher AS p
+                         ON p.publisher_id = b.publisher_id
+                      WHERE b.book_id = ?
+                     """)) {
+                statement.setLong(1, bookId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (!resultSet.next()) {
+                        throw new ApiException(404, "图书不存在");
+                    }
+                    if (title == null) {
+                        title = resultSet.getString("title");
+                    }
+                    if (isbn == null) {
+                        isbn = resultSet.getString("isbn");
+                    }
+                    if (publisher == null) {
+                        publisher = resultSet.getString("publisher_name");
+                    }
+                }
+            }
+        }
+        if (bookId == null && title == null) {
+            throw new ApiException(400, "目录外缺书必须填写书名");
+        }
+
+        String source = customerId == null ? "MANUAL" : "CUSTOMER";
+        if (customerId != null) {
+            String duplicateSql = bookId == null
+                ? """
+                  SELECT shortage_id FROM shortage_request
+                   WHERE customer_id = ? AND source = 'CUSTOMER'
+                     AND status IN ('OPEN', 'ORDERED') AND book_id IS NULL
+                     AND COALESCE(requested_isbn, '') = COALESCE(?, '')
+                     AND COALESCE(requested_title, '') = COALESCE(?, '')
+                   LIMIT 1
+                  """
+                : """
+                  SELECT shortage_id FROM shortage_request
+                   WHERE customer_id = ? AND source = 'CUSTOMER'
+                     AND status IN ('OPEN', 'ORDERED') AND book_id = ?
+                   LIMIT 1
+                  """;
+            try (Connection connection = Database.open();
+                 PreparedStatement statement = connection.prepareStatement(duplicateSql)) {
+                statement.setLong(1, customerId);
+                if (bookId == null) {
+                    statement.setString(2, isbn);
+                    statement.setString(3, title);
+                } else {
+                    statement.setLong(2, bookId);
+                }
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (resultSet.next()) {
+                        throw new ApiException(409, "该图书已在缺书/询价登记中，请勿重复提交");
+                    }
+                }
+            }
+        }
+
+        long shortageId;
+        try (Connection connection = Database.open();
+             PreparedStatement statement = connection.prepareStatement("""
+                 INSERT INTO shortage_request (
+                     book_id, requested_isbn, requested_title, requested_publisher,
+                     customer_id, supplier_id, source, requested_quantity, status, note
+                 )
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)
+                 """, Statement.RETURN_GENERATED_KEYS)) {
+            if (bookId == null) {
+                statement.setNull(1, Types.BIGINT);
+            } else {
+                statement.setLong(1, bookId);
+            }
+            if (isbn == null) {
+                statement.setNull(2, Types.VARCHAR);
+            } else {
+                statement.setString(2, isbn);
+            }
+            if (title == null) {
+                statement.setNull(3, Types.VARCHAR);
+            } else {
+                statement.setString(3, title);
+            }
+            if (publisher == null) {
+                statement.setNull(4, Types.VARCHAR);
+            } else {
+                statement.setString(4, publisher);
+            }
+            if (customerId == null) {
+                statement.setNull(5, Types.BIGINT);
+            } else {
+                statement.setLong(5, customerId);
+            }
+            if (supplierId == null) {
+                statement.setNull(6, Types.BIGINT);
+            } else {
+                statement.setLong(6, supplierId);
+            }
+            statement.setString(7, source);
+            statement.setInt(8, quantity);
+            if (note == null) {
+                statement.setNull(9, Types.VARCHAR);
+            } else {
+                statement.setString(9, note);
+            }
+            statement.executeUpdate();
+            try (ResultSet keys = statement.getGeneratedKeys()) {
+                keys.next();
+                shortageId = keys.getLong(1);
+            }
+        }
+        return orderedMap(
+            "shortageId", shortageId,
+            "bookId", bookId,
+            "isbn", isbn,
+            "title", title,
+            "quantity", quantity,
+            "source", source,
+            "message", bookId == null ? "目录外缺书询价已登记" : "缺书登记已提交"
+        );
     }
 
     public Map<String, Object> adminSummary() throws SQLException {
@@ -312,6 +1118,271 @@ public final class OrderService {
                 "creditLevel", resultSet.getInt("credit_level"),
                 "levelName", resultSet.getString("level_name"),
                 "status", resultSet.getString("status")
+            ));
+        }
+    }
+
+    public List<Map<String, Object>> creditPolicies() throws SQLException {
+        String sql = """
+            SELECT credit_level, level_name, discount_rate, allow_credit, credit_limit
+              FROM credit_policy
+             ORDER BY credit_level
+            """;
+        try (Connection connection = Database.open();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            return queryMaps(statement, resultSet -> orderedMap(
+                "creditLevel", resultSet.getInt("credit_level"),
+                "levelName", resultSet.getString("level_name"),
+                "discountRate", resultSet.getBigDecimal("discount_rate"),
+                "allowCredit", resultSet.getBoolean("allow_credit"),
+                "creditLimit", resultSet.getBigDecimal("credit_limit")
+            ));
+        }
+    }
+
+    public Map<String, Object> rechargeCustomer(
+        long customerId,
+        Map<String, Object> request
+    ) throws SQLException {
+        BigDecimal amount = decimalField(request, "amount", "收款金额");
+        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ApiException(400, "收款金额必须大于 0");
+        }
+        if (amount.scale() > 2) {
+            throw new ApiException(400, "收款金额最多保留两位小数");
+        }
+        String paymentMethod = optionalText(request, "paymentMethod", 20);
+        if (paymentMethod == null || paymentMethod.isBlank()) {
+            paymentMethod = "CASH";
+        }
+        if (!List.of("CASH", "CARD", "ONLINE", "TRANSFER").contains(paymentMethod)) {
+            throw new ApiException(400, "收款方式无效");
+        }
+        String referenceNo = optionalText(request, "referenceNo", 64);
+        if (referenceNo == null || referenceNo.isBlank()) {
+            referenceNo = nextNumber("RCG");
+        }
+        String note = optionalText(request, "note", 500);
+        if (note != null && note.isBlank()) {
+            note = null;
+        }
+
+        Connection connection = Database.open();
+        boolean committed = false;
+        try {
+            connection.setAutoCommit(false);
+            BigDecimal balance;
+            try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT balance FROM customer
+                 WHERE customer_id = ? AND status = 'ACTIVE'
+                 FOR UPDATE
+                """)) {
+                statement.setLong(1, customerId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (!resultSet.next()) {
+                        throw new ApiException(404, "顾客不存在或已停用");
+                    }
+                    balance = resultSet.getBigDecimal(1);
+                }
+            }
+            BigDecimal balanceAfter = balance.add(amount);
+            try (PreparedStatement statement = connection.prepareStatement("""
+                UPDATE customer SET balance = ? WHERE customer_id = ?
+                """)) {
+                statement.setBigDecimal(1, balanceAfter);
+                statement.setLong(2, customerId);
+                statement.executeUpdate();
+            }
+            try (PreparedStatement statement = connection.prepareStatement("""
+                INSERT INTO account_transaction (
+                    customer_id, txn_type, amount, balance_after,
+                    reference_no, description
+                )
+                VALUES (?, 'RECHARGE', ?, ?, ?, ?)
+                """)) {
+                statement.setLong(1, customerId);
+                statement.setBigDecimal(2, amount);
+                statement.setBigDecimal(3, balanceAfter);
+                statement.setString(4, referenceNo);
+                String description = "前台收款（" + paymentMethod + "）";
+                if (note != null) {
+                    description += "：" + note;
+                }
+                statement.setString(5, description);
+                statement.executeUpdate();
+            }
+            connection.commit();
+            committed = true;
+            return orderedMap(
+                "customerId", customerId,
+                "amount", amount,
+                "balanceAfter", balanceAfter,
+                "referenceNo", referenceNo,
+                "paymentMethod", paymentMethod,
+                "message", "收款已入账"
+            );
+        } catch (SQLException exception) {
+            if (exception.getErrorCode() == 1062) {
+                throw new ApiException(409, "收款流水号已存在，请更换后重试");
+            }
+            throw exception;
+        } catch (RuntimeException exception) {
+            rollbackQuietly(connection);
+            throw exception;
+        } finally {
+            if (!committed) {
+                rollbackQuietly(connection);
+            }
+            connection.close();
+        }
+    }
+
+    public Map<String, Object> updateCustomerCredit(
+        long customerId,
+        Map<String, Object> request
+    ) throws SQLException {
+        int creditLevel = intField(request, "creditLevel", 0, "信用等级", 1, 9);
+        try (Connection connection = Database.open()) {
+            try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT level_name FROM credit_policy WHERE credit_level = ?
+                """)) {
+                statement.setInt(1, creditLevel);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (!resultSet.next()) {
+                        throw new ApiException(400, "信用等级不存在");
+                    }
+                }
+            }
+            try (PreparedStatement statement = connection.prepareStatement("""
+                UPDATE customer SET credit_level = ? WHERE customer_id = ?
+                """)) {
+                statement.setInt(1, creditLevel);
+                statement.setLong(2, customerId);
+                if (statement.executeUpdate() == 0) {
+                    throw new ApiException(404, "顾客不存在");
+                }
+            }
+        }
+        return customerProfile(customerId);
+    }
+
+    public List<Map<String, Object>> supplierBooks(long supplierId) throws SQLException {
+        String sql = """
+            SELECT bs.book_id, b.isbn, b.title, b.price,
+                   bs.supplier_book_code, bs.purchase_price,
+                   bs.lead_time_days, bs.is_active
+              FROM book_supplier AS bs
+              JOIN book AS b
+                ON b.book_id = bs.book_id
+             WHERE bs.supplier_id = ?
+             ORDER BY bs.is_active DESC, b.title, b.book_id
+            """;
+        try (Connection connection = Database.open();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, supplierId);
+            return queryMaps(statement, resultSet -> orderedMap(
+                "bookId", resultSet.getLong("book_id"),
+                "isbn", resultSet.getString("isbn"),
+                "title", resultSet.getString("title"),
+                "price", resultSet.getBigDecimal("price"),
+                "supplierBookCode", resultSet.getString("supplier_book_code"),
+                "purchasePrice", resultSet.getBigDecimal("purchase_price"),
+                "leadTimeDays", resultSet.getObject("lead_time_days"),
+                "isActive", resultSet.getBoolean("is_active")
+            ));
+        }
+    }
+
+    public Map<String, Object> saveSupplierBook(Map<String, Object> request)
+        throws SQLException {
+        long supplierId = Json.longValue(request, "supplierId");
+        long bookId = Json.longValue(request, "bookId");
+        String supplierBookCode = optionalText(request, "supplierBookCode", 64);
+        if (supplierBookCode != null && supplierBookCode.isBlank()) {
+            supplierBookCode = null;
+        }
+        boolean isActive = booleanField(request, "isActive", true);
+        int leadTimeDays = intField(request, "leadTimeDays", 3, "到货天数", 0, 365);
+        BigDecimal purchasePrice = optionalDecimal(request, "purchasePrice", "供货价");
+        if (purchasePrice != null && purchasePrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException(400, "供货价不能为负数");
+        }
+        if (purchasePrice == null) {
+            try (Connection connection = Database.open();
+                 PreparedStatement statement = connection.prepareStatement("""
+                     SELECT price FROM book WHERE book_id = ?
+                     """)) {
+                statement.setLong(1, bookId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (!resultSet.next()) {
+                        throw new ApiException(404, "图书不存在");
+                    }
+                    purchasePrice = resultSet.getBigDecimal(1)
+                        .multiply(new BigDecimal("0.68"))
+                        .setScale(2, RoundingMode.HALF_UP);
+                }
+            }
+        }
+        try (Connection connection = Database.open()) {
+            try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT supplier_id FROM supplier
+                 WHERE supplier_id = ? AND status = 'ACTIVE'
+                """)) {
+                statement.setLong(1, supplierId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (!resultSet.next()) {
+                        throw new ApiException(404, "供应商不存在或已停用");
+                    }
+                }
+            }
+            try (PreparedStatement statement = connection.prepareStatement("""
+                INSERT INTO book_supplier (
+                    book_id, supplier_id, supplier_book_code,
+                    purchase_price, lead_time_days, is_active
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE
+                    supplier_book_code = VALUES(supplier_book_code),
+                    purchase_price = VALUES(purchase_price),
+                    lead_time_days = VALUES(lead_time_days),
+                    is_active = VALUES(is_active)
+                """)) {
+                statement.setLong(1, bookId);
+                statement.setLong(2, supplierId);
+                if (supplierBookCode == null) {
+                    statement.setNull(3, Types.VARCHAR);
+                } else {
+                    statement.setString(3, supplierBookCode);
+                }
+                statement.setBigDecimal(4, purchasePrice);
+                statement.setInt(5, leadTimeDays);
+                statement.setBoolean(6, isActive);
+                statement.executeUpdate();
+            }
+        }
+        return orderedMap(
+            "supplierId", supplierId,
+            "bookId", bookId,
+            "purchasePrice", purchasePrice,
+            "leadTimeDays", leadTimeDays,
+            "isActive", isActive,
+            "message", isActive ? "供货目录已更新" : "供货关系已停用"
+        );
+    }
+
+    public List<Map<String, Object>> bookSeries() throws SQLException {
+        String sql = """
+            SELECT series_id, series_code, series_name, description
+              FROM book_series
+             ORDER BY series_name
+            """;
+        try (Connection connection = Database.open();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            return queryMaps(statement, resultSet -> orderedMap(
+                "seriesId", resultSet.getLong("series_id"),
+                "seriesCode", resultSet.getString("series_code"),
+                "seriesName", resultSet.getString("series_name"),
+                "description", resultSet.getString("description")
             ));
         }
     }
@@ -1222,6 +2293,7 @@ public final class OrderService {
               FROM customer_address
              WHERE address_id = ?
                AND customer_id = ?
+               AND is_active = TRUE
              FOR SHARE
             """;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -1787,6 +2859,354 @@ public final class OrderService {
             statement.setLong(4, shipmentId);
             statement.executeUpdate();
         }
+    }
+
+    private long ensurePublisher(Connection connection, String publisherName)
+        throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+            "SELECT publisher_id FROM publisher WHERE publisher_name = ? ORDER BY publisher_id LIMIT 1"
+        )) {
+            statement.setString(1, publisherName);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (resultSet.next()) {
+                    return resultSet.getLong(1);
+                }
+            }
+        }
+        try (PreparedStatement statement = connection.prepareStatement("""
+            INSERT INTO publisher (publisher_code, publisher_name)
+            VALUES (?, ?)
+            """, Statement.RETURN_GENERATED_KEYS)) {
+            statement.setString(1, "PUB-" + nextNumber(""));
+            statement.setString(2, publisherName);
+            statement.executeUpdate();
+            try (ResultSet keys = statement.getGeneratedKeys()) {
+                keys.next();
+                return keys.getLong(1);
+            }
+        } catch (SQLException exception) {
+            if (exception.getErrorCode() != 1062) {
+                throw exception;
+            }
+            try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT publisher_id FROM publisher WHERE publisher_name = ? ORDER BY publisher_id LIMIT 1"
+            )) {
+                statement.setString(1, publisherName);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (resultSet.next()) {
+                        return resultSet.getLong(1);
+                    }
+                }
+            }
+            throw exception;
+        }
+    }
+
+    private long ensureSeries(Connection connection, String seriesName)
+        throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("""
+            SELECT series_id FROM book_series
+             WHERE series_name = ? ORDER BY series_id LIMIT 1
+            """)) {
+            statement.setString(1, seriesName);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (resultSet.next()) {
+                    return resultSet.getLong(1);
+                }
+            }
+        }
+        try (PreparedStatement statement = connection.prepareStatement("""
+            INSERT INTO book_series (series_code, series_name)
+            VALUES (?, ?)
+            """, Statement.RETURN_GENERATED_KEYS)) {
+            statement.setString(1, "SER-" + nextNumber(""));
+            statement.setString(2, seriesName);
+            statement.executeUpdate();
+            try (ResultSet keys = statement.getGeneratedKeys()) {
+                keys.next();
+                return keys.getLong(1);
+            }
+        } catch (SQLException exception) {
+            if (exception.getErrorCode() != 1062) {
+                throw exception;
+            }
+            try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT series_id FROM book_series
+                 WHERE series_name = ? ORDER BY series_id LIMIT 1
+                """)) {
+                statement.setString(1, seriesName);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (resultSet.next()) {
+                        return resultSet.getLong(1);
+                    }
+                }
+            }
+            throw exception;
+        }
+    }
+
+    private long ensureAuthor(Connection connection, String authorName)
+        throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+            "SELECT author_id FROM author WHERE author_name = ? ORDER BY author_id LIMIT 1"
+        )) {
+            statement.setString(1, authorName);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (resultSet.next()) {
+                    return resultSet.getLong(1);
+                }
+            }
+        }
+        try (PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO author (author_name) VALUES (?)",
+            Statement.RETURN_GENERATED_KEYS
+        )) {
+            statement.setString(1, authorName);
+            statement.executeUpdate();
+            try (ResultSet keys = statement.getGeneratedKeys()) {
+                keys.next();
+                return keys.getLong(1);
+            }
+        }
+    }
+
+    private long ensureKeyword(Connection connection, String keywordText)
+        throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+            "SELECT keyword_id FROM keyword WHERE keyword_text = ?"
+        )) {
+            statement.setString(1, keywordText);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (resultSet.next()) {
+                    return resultSet.getLong(1);
+                }
+            }
+        }
+        try (PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO keyword (keyword_text) VALUES (?)",
+            Statement.RETURN_GENERATED_KEYS
+        )) {
+            statement.setString(1, keywordText);
+            statement.executeUpdate();
+            try (ResultSet keys = statement.getGeneratedKeys()) {
+                keys.next();
+                return keys.getLong(1);
+            }
+        } catch (SQLException exception) {
+            if (exception.getErrorCode() != 1062) {
+                throw exception;
+            }
+            try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT keyword_id FROM keyword WHERE keyword_text = ?"
+            )) {
+                statement.setString(1, keywordText);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (resultSet.next()) {
+                        return resultSet.getLong(1);
+                    }
+                }
+            }
+            throw exception;
+        }
+    }
+
+    private long ensureLocation(Connection connection, String locationCode)
+        throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+            "SELECT location_id FROM inventory_location WHERE location_code = ?"
+        )) {
+            statement.setString(1, locationCode);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (resultSet.next()) {
+                    return resultSet.getLong(1);
+                }
+            }
+        }
+        try (PreparedStatement statement = connection.prepareStatement("""
+            INSERT INTO inventory_location (location_code, location_name, is_active)
+            VALUES (?, ?, TRUE)
+            """, Statement.RETURN_GENERATED_KEYS)) {
+            statement.setString(1, locationCode);
+            statement.setString(2, locationCode);
+            statement.executeUpdate();
+            try (ResultSet keys = statement.getGeneratedKeys()) {
+                keys.next();
+                return keys.getLong(1);
+            }
+        }
+    }
+
+    private static Long optionalLong(
+        Map<String, Object> request,
+        String key
+    ) {
+        Object raw = request.get(key);
+        if (raw == null || raw.toString().isBlank()) {
+            return null;
+        }
+        try {
+            return raw instanceof Number number
+                ? number.longValue()
+                : Long.parseLong(raw.toString().trim());
+        } catch (NumberFormatException exception) {
+            throw new ApiException(400, "字段 " + key + " 必须是整数");
+        }
+    }
+
+    private static BigDecimal optionalDecimal(
+        Map<String, Object> request,
+        String key,
+        String label
+    ) {
+        String value = optionalText(request, key, 20);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            BigDecimal decimal = new BigDecimal(value);
+            if (decimal.scale() > 2) {
+                throw new ApiException(400, label + "最多保留两位小数");
+            }
+            return decimal;
+        } catch (NumberFormatException exception) {
+            throw new ApiException(400, label + "必须是数字");
+        }
+    }
+
+    private static boolean booleanField(
+        Map<String, Object> request,
+        String key,
+        boolean defaultValue
+    ) {
+        Object raw = request.get(key);
+        if (raw == null || raw.toString().isBlank()) {
+            return defaultValue;
+        }
+        if (raw instanceof Boolean value) {
+            return value;
+        }
+        if (raw instanceof Number number) {
+            return number.intValue() != 0;
+        }
+        String value = raw.toString().trim().toLowerCase(Locale.ROOT);
+        if (List.of("true", "1", "yes", "on").contains(value)) {
+            return true;
+        }
+        if (List.of("false", "0", "no", "off").contains(value)) {
+            return false;
+        }
+        throw new ApiException(400, "字段 " + key + " 必须是布尔值");
+    }
+
+    private static String requiredText(
+        Map<String, Object> request,
+        String key,
+        int maxLength,
+        String label
+    ) {
+        String value = optionalText(request, key, maxLength);
+        if (value == null || value.isBlank()) {
+            throw new ApiException(400, label + "不能为空");
+        }
+        return value;
+    }
+
+    private static String optionalText(
+        Map<String, Object> request,
+        String key,
+        int maxLength
+    ) {
+        Object raw = request.get(key);
+        if (raw == null) {
+            return null;
+        }
+        String value = raw.toString().trim();
+        if (value.length() > maxLength) {
+            throw new ApiException(400, "字段 " + key + " 超出长度限制");
+        }
+        return value;
+    }
+
+    private static BigDecimal decimalField(
+        Map<String, Object> request,
+        String key,
+        String label
+    ) {
+        String value = optionalText(request, key, 20);
+        if (value == null || value.isBlank()) {
+            throw new ApiException(400, label + "不能为空");
+        }
+        try {
+            return new BigDecimal(value);
+        } catch (NumberFormatException exception) {
+            throw new ApiException(400, label + "必须是数字");
+        }
+    }
+
+    private static int intField(
+        Map<String, Object> request,
+        String key,
+        int defaultValue,
+        String label,
+        int min,
+        int max
+    ) {
+        Object raw = request.get(key);
+        if (raw == null || raw.toString().isBlank()) {
+            return defaultValue;
+        }
+        int value;
+        try {
+            value = raw instanceof Number number
+                ? number.intValue()
+                : Integer.parseInt(raw.toString().trim());
+        } catch (NumberFormatException exception) {
+            throw new ApiException(400, label + "必须是整数");
+        }
+        if (value < min || value > max) {
+            throw new ApiException(400, label + "需在 " + min + " 至 " + max + " 之间");
+        }
+        return value;
+    }
+
+    private static List<String> splitText(
+        Map<String, Object> request,
+        String key,
+        String separator,
+        int maxCount,
+        int maxLength,
+        String label
+    ) {
+        Object raw = request.get(key);
+        List<String> values = new ArrayList<>();
+        if (raw instanceof List<?> list) {
+            for (Object item : list) {
+                addDistinct(values, item == null ? "" : item.toString().trim(), maxLength, label);
+            }
+        } else if (raw != null) {
+            for (String item : raw.toString().split(separator)) {
+                addDistinct(values, item.trim(), maxLength, label);
+            }
+        }
+        if (values.size() > maxCount) {
+            throw new ApiException(400, label + "最多填写 " + maxCount + " 个");
+        }
+        return values;
+    }
+
+    private static void addDistinct(
+        List<String> values,
+        String value,
+        int maxLength,
+        String label
+    ) {
+        if (value.isEmpty() || values.contains(value)) {
+            return;
+        }
+        if (value.length() > maxLength) {
+            throw new ApiException(400, label + "单项不能超过 " + maxLength + " 个字符");
+        }
+        values.add(value);
     }
 
     private <T> List<T> queryMaps(PreparedStatement statement, RowReader<T> reader)

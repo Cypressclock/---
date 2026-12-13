@@ -208,10 +208,11 @@
 | `district` | `VARCHAR(60)` | 可空 | 区县 |
 | `address_line` | `VARCHAR(300)` | `NOT NULL` | 详细地址 |
 | `is_default` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | 是否默认地址 |
+| `is_active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | 是否有效；删除地址时软置为 FALSE |
 | `created_at` | `DATETIME(6)` | `NOT NULL` | 创建时间 |
 | `updated_at` | `DATETIME(6)` | `NOT NULL` | 修改时间 |
 
-“每位顾客最多一个默认地址”由服务层事务维护；MySQL 普通唯一索引不能直接表达带条件的唯一约束。
+“每位顾客最多一个默认地址”由服务层事务维护；MySQL 普通唯一索引不能直接表达带条件的唯一约束。删除地址采用软删除，保留历史订单可追溯性。
 
 ### 5.3 `staff_user`
 
@@ -306,8 +307,11 @@
 | 字段 | 类型 | 主键/外键/约束 | 说明 |
 |---|---|---|---|
 | `shortage_id` | `BIGINT UNSIGNED` | PK | 缺书记录 ID |
-| `book_id` | `BIGINT UNSIGNED` | FK → `book` | 缺书图书 |
+| `book_id` | `BIGINT UNSIGNED` | FK → `book`；可空 | 缺书图书；目录外询价时为空 |
 | `customer_id` | `BIGINT UNSIGNED` | FK → `customer`；可空 | 发起请求的顾客 |
+| `requested_isbn` | `VARCHAR(20)` | 可空 | 目录外图书 ISBN |
+| `requested_title` | `VARCHAR(255)` | 可空 | 目录外图书书名 |
+| `requested_publisher` | `VARCHAR(150)` | 可空 | 目录外图书出版社 |
 | `supplier_id` | `BIGINT UNSIGNED` | FK → `supplier`；可空 | 建议供应商 |
 | `source` | `VARCHAR(20)` | `MANUAL/LOW_STOCK/CUSTOMER/BACKORDER` | 来源 |
 | `requested_quantity` | `INT UNSIGNED` | `> 0` | 需求数量 |
