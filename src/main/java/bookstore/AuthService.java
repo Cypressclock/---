@@ -20,6 +20,8 @@ public final class AuthService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int SESSION_SECONDS = 8 * 60 * 60;
     private static final Pattern LOGIN_PATTERN =
+        Pattern.compile("[A-Za-z0-9_.-]{1,64}");
+    private static final Pattern NEW_LOGIN_PATTERN =
         Pattern.compile("[A-Za-z0-9_.-]{3,64}");
 
     public LoginResult loginCustomer(String loginName, String password)
@@ -106,7 +108,7 @@ public final class AuthService {
     }
 
     public AuthContext registerCustomer(Map<String, Object> request) throws SQLException {
-        String loginName = normalizedLogin(Json.string(request, "loginName"));
+        String loginName = normalizedNewLogin(Json.string(request, "loginName"));
         String password = Json.string(request, "password");
         String displayName = requiredText(request, "displayName", 80);
         String email = optionalText(request, "email", 254);
@@ -391,6 +393,13 @@ public final class AuthService {
                 throw new ApiException(400, "登录名只能包含字母、数字、点、横线和下划线");
             }
             return "";
+        }
+        return loginName.trim();
+    }
+
+    private String normalizedNewLogin(String loginName) {
+        if (loginName == null || !NEW_LOGIN_PATTERN.matcher(loginName.trim()).matches()) {
+            throw new ApiException(400, "新登录名需为 3 至 64 位，只能包含字母、数字、点、横线和下划线");
         }
         return loginName.trim();
     }
