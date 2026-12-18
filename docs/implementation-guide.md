@@ -13,7 +13,8 @@
 - JDBC 参数化数据库访问。
 - 图书组合查询和库存可用量展示。
 - 顾客多图书下单、五级信用折扣和库存预留。
-- 缺货预订与缺书记录。
+- 实时库存限制、库存不足整单拒绝和库存自动刷新。
+- 员工主动补货与缺书驱动采购。
 - 账户余额付款和付款幂等控制。
 - 订单查询、订单发货和分批发货数据结构。
 - 书店管理看板、库存预警、开放缺书和订单处理。
@@ -31,8 +32,8 @@ JDK 阻塞式 HTTP 服务
 OrderService
   │ JDBC PreparedStatement + 显式事务 + 行锁
   ▼
-MySQL 8.0+/9.x
-  ├─ 29 张 InnoDB 业务表
+MySQL 8
+  ├─ 31 张 InnoDB 业务表
   ├─ 3 个聚合视图
   ├─ 2 个数量限制触发器
   └─ 4 个存储过程
@@ -77,9 +78,7 @@ docs/                      需求和验证文档
 .\scripts\run.ps1
 ```
 
-默认地址：`http://127.0.0.1:8091`
-
-Windows 端连接 WSL2 MySQL 时，`一键启动.bat` 会启动 `tools/db-tunnel.mjs`，将 `127.0.0.1:13306` 转发到 WSL 内的 `127.0.0.1:3306`。
+默认地址：`http://127.0.0.1:8080`
 
 也可以指定端口：
 
@@ -99,12 +98,9 @@ Windows 端连接 WSL2 MySQL 时，`一键启动.bat` 会启动 `tools/db-tunnel
 | GET | `/api/auth/me` | 当前会话和 CSRF Token |
 | POST | `/api/auth/logout` | 退出登录 |
 | GET | `/api/customer/profile` | 当前顾客资料、信用和余额 |
-| POST | `/api/customer/profile` | 修改当前顾客资料 |
 | GET | `/api/customer/addresses` | 当前顾客地址 |
-| POST | `/api/customer/addresses` | 新增或修改地址 |
-| POST | `/api/customer/addresses/{id}/default` | 设置默认地址 |
-| POST | `/api/customer/addresses/{id}/delete` | 软删除地址 |
 | GET | `/api/customer/orders` | 当前顾客订单、明细和物流 |
+| POST | `/api/customer/recharge` | 顾客模拟在线充值并写入余额流水 |
 | POST | `/api/orders` | 创建订单并预留库存 |
 | POST | `/api/orders/{orderNo}/pay` | 付款，支持幂等键 |
 | POST | `/api/orders/{orderNo}/cancel` | 取消并释放库存、退款 |
@@ -113,17 +109,21 @@ Windows 端连接 WSL2 MySQL 时，`一键启动.bat` 会启动 `tools/db-tunnel
 | GET | `/api/admin/inventory` | 库存与最低库存预警 |
 | GET | `/api/admin/orders` | 全部订单 |
 | GET | `/api/admin/shortages` | 开放缺书记录 |
-| POST | `/api/admin/shortages` | 后台登记目录内或缺书询价 |
-| POST | `/api/customer/shortages` | 顾客提交目录外缺书询价 |
 | GET | `/api/admin/suppliers` | 供应商 |
-| GET/POST | `/api/admin/supplier-books` | 查询或保存供应商供书目录 |
-| GET | `/api/admin/series` | 丛书列表 |
-| GET | `/api/admin/credit-policies` | 五级信用策略 |
-| POST | `/api/admin/customers/{id}/balance` | 后台收款/充值 |
-| POST | `/api/admin/customers/{id}/credit` | 调整顾客信用等级 |
 | GET | `/api/admin/purchase-orders` | 采购单及到货进度 |
 | POST | `/api/admin/purchase-orders` | 由开放缺书生成采购单 |
 | POST | `/api/admin/purchase-orders/{no}/receive` | 到货入库并分配缺货订单 |
+| GET | `/api/admin/staff` | 员工账号列表，仅管理员 |
+| POST | `/api/admin/staff` | 管理员创建员工，首次登录强制改密 |
+| POST | `/api/admin/staff/{id}/status` | 启用或停用员工 |
+| POST | `/api/admin/staff/{id}/role` | 调整员工角色 |
+| POST | `/api/admin/staff/{id}/reset-password` | 重置员工密码并撤销会话 |
+| POST | `/api/auth/change-password` | 员工修改自己的密码 |
+| GET | `/api/admin/customers` | 顾客用户列表，管理员和销售角色可用 |
+| POST | `/api/admin/customers/{id}/balance` | 调整顾客余额并记录流水 |
+| POST | `/api/admin/customers/{id}/credit-level` | 调整顾客信用等级 |
+| POST | `/api/admin/customers/{id}/status` | 启用或停用顾客账号 |
+| POST | `/api/admin/customers/{id}/reset-password` | 重置顾客密码并强制下次改密 |
 
 创建订单示例：
 
@@ -194,15 +194,21 @@ Windows 端连接 WSL2 MySQL 时，`一键启动.bat` 会启动 `tools/db-tunnel
 书店工作台：
 
 - 员工登录和角色权限门禁。
+- 管理员创建员工、启停、调整角色和重置密码。
+- 新员工首次登录强制修改密码。
+- 管理员和销售员调整顾客余额、信用等级、账号状态和重置密码。
 - 图书品种、预留量、低库存和缺书指标。
 - 库存表与最低库存预警。
 - 订单列表、发货和取消操作。
 - 开放缺书选择、采购单生成、到货登记和自动补预留。
+- 库存预警中的“补货”按钮和员工主动补货表单。
 
 原型截图：
 
 - [顾客商城](frontend-auth-customer.png)
 - [员工工作台](frontend-auth-staff.png)
+- [员工管理](frontend-staff-management.png)
+- [用户管理](frontend-admin-users.png)
 - [未登录员工权限门禁](frontend-auth-admin.png)
 
 ## 9. 安全基线

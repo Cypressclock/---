@@ -2,6 +2,7 @@ import fs from "node:fs";
 
 const kind = process.argv[2] ?? "customer";
 const output = process.argv[3];
+const focusSelector = process.argv[4];
 const cdpPort = process.env.CDP_PORT ?? "9223";
 const password = process.env.DEMO_PASSWORD;
 
@@ -96,6 +97,13 @@ const reloaded = waitEvent("Page.loadEventFired");
 await send("Page.navigate", { url: targetUrl });
 await reloaded;
 await new Promise((resolve) => setTimeout(resolve, 1800));
+if (focusSelector) {
+  await send("Runtime.evaluate", {
+    expression: `document.querySelector(${JSON.stringify(focusSelector)})?.scrollIntoView({ block: "center" })`,
+    returnByValue: true,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+}
 
 const screenshot = await send("Page.captureScreenshot", {
   format: "png",

@@ -1099,6 +1099,126 @@ public final class OrderService {
         }
     }
 
+    public Map<String, Object> rechargeCustomer(
+        long customerId,
+        Map<String, Object> request
+    ) throws SQLException {
+        Object rawAmount = request.get("amount");
+        BigDecimal amount;
+        try {
+            amount = new BigDecimal(String.valueOf(rawAmount))
+                .setScale(2, RoundingMode.UNNECESSARY);
+        } catch (RuntimeException exception) {
+            throw new ApiException(400, "充值金额无效，最多保留两位小数");
+        }
+        if (amount.compareTo(BigDecimal.ONE) < 0
+            || amount.compareTo(new BigDecimal("100000.00")) > 0) {
+            throw new ApiException(400, "单次充值金额需在 1.00 至 100000.00 元之间");
+        }
+
+        String idempotencyKey = Json.string(request, "idempotencyKey");
+        if (idempotencyKey == null || !idempotencyKey.matches("[A-Za-z0-9_-]{8,40}")) {
+            throw new ApiException(400, "充值请求号格式无效");
+        }
+        String referenceNo = "RECHARGE-" + idempotencyKey;
+
+        Connection connection = Database.open();
+        boolean committed = false;
+        try {
+            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+            connection.setAutoCommit(false);
+            BigDecimal currentBalance;
+            String status;
+            try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT balance, status
+                  FROM customer
+                 WHERE customer_id = ?
+                 FOR UPDATE
+                """)) {
+                statement.setLong(1, customerId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (!resultSet.next()) {
+                        throw new ApiException(404, "顾客账号不存在");
+                    }
+                    currentBalance = resultSet.getBigDecimal("balance");
+                    status = resultSet.getString("status");
+                }
+            }
+            if (!"ACTIVE".equals(status)) {
+                throw new ApiException(409, "当前账号不可充值");
+            }
+
+            try (PreparedStatement existing = connection.prepareStatement("""
+                SELECT customer_id, amount, balance_after
+                  FROM account_transaction
+                 WHERE reference_no = ?
+                """)) {
+                existing.setString(1, referenceNo);
+                try (ResultSet resultSet = existing.executeQuery()) {
+                    if (resultSet.next()) {
+                        if (resultSet.getLong("customer_id") != customerId) {
+                            throw new ApiException(409, "充值请求号已被其他账号使用");
+                        }
+                        BigDecimal balanceAfter = resultSet.getBigDecimal("balance_after");
+                        connection.commit();
+                        committed = true;
+                        return orderedMap(
+                            "balance", balanceAfter,
+                            "amount", resultSet.getBigDecimal("amount"),
+                            "referenceNo", referenceNo,
+                            "idempotent", true,
+                            "message", "充值已成功，无需重复提交"
+                        );
+                    }
+                }
+            }
+
+            BigDecimal newBalance = currentBalance.add(amount)
+                .setScale(2, RoundingMode.HALF_UP);
+            try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE customer SET balance = ? WHERE customer_id = ?"
+            )) {
+                update.setBigDecimal(1, newBalance);
+                update.setLong(2, customerId);
+                update.executeUpdate();
+            }
+            try (PreparedStatement insert = connection.prepareStatement("""
+                INSERT INTO account_transaction (
+                    customer_id, order_id, txn_type, amount, balance_after,
+                    reference_no, description
+                )
+                VALUES (?, NULL, 'RECHARGE', ?, ?, ?, '顾客在线充值（演示）')
+                """)) {
+                insert.setLong(1, customerId);
+                insert.setBigDecimal(2, amount);
+                insert.setBigDecimal(3, newBalance);
+                insert.setString(4, referenceNo);
+                insert.executeUpdate();
+            }
+
+            connection.commit();
+            committed = true;
+            return orderedMap(
+                "balance", newBalance,
+                "amount", amount,
+                "referenceNo", referenceNo,
+                "idempotent", false,
+                "message", "充值成功"
+            );
+        } catch (SQLException | RuntimeException exception) {
+            if (!committed) {
+                rollbackQuietly(connection);
+            }
+            throw exception;
+        } finally {
+            if (!committed) {
+                rollbackQuietly(connection);
+            }
+            connection.setAutoCommit(true);
+            connection.close();
+        }
+    }
+
     public List<Map<String, Object>> adminCustomers() throws SQLException {
         String sql = """
             SELECT c.customer_id, c.login_name, c.display_name, c.balance,
@@ -1455,19 +1575,47 @@ public final class OrderService {
     public Map<String, Object> createPurchaseOrder(Map<String, Object> request)
         throws SQLException {
         long supplierId = Json.longValue(request, "supplierId");
-        List<Object> rawIds = Json.array(request, "shortageIds");
-        if (rawIds.isEmpty() || rawIds.size() > 100) {
-            throw new ApiException(400, "请选择 1 至 100 条缺书记录");
+        boolean hasShortages = request.get("shortageIds") instanceof List<?>;
+        boolean hasItems = request.get("items") instanceof List<?>;
+        if (hasShortages == hasItems) {
+            throw new ApiException(400, "请选择缺书记录，或提供主动补货明细");
         }
+        boolean manual = hasItems;
         List<Long> shortageIds = new ArrayList<>();
-        for (Object rawId : rawIds) {
-            long id = rawId instanceof Number number
-                ? number.longValue()
-                : Long.parseLong(String.valueOf(rawId));
-            if (!shortageIds.contains(id)) {
-                shortageIds.add(id);
+        TreeMap<Long, Integer> quantities = new TreeMap<>();
+        if (manual) {
+            List<Object> rawItems = Json.array(request, "items");
+            if (rawItems.isEmpty() || rawItems.size() > 50) {
+                throw new ApiException(400, "一次主动补货需包含 1 至 50 种图书");
+            }
+            for (Object rawItem : rawItems) {
+                Map<String, Object> item = Json.object(rawItem);
+                long bookId = Json.longValue(item, "bookId");
+                long quantityValue = Json.longValue(item, "quantity");
+                if (quantityValue <= 0 || quantityValue > 9999) {
+                    throw new ApiException(400, "补货数量需在 1 至 9999 之间");
+                }
+                int merged = quantities.getOrDefault(bookId, 0) + (int) quantityValue;
+                if (merged > 9999) {
+                    throw new ApiException(400, "同一种图书合并后的补货数量不能超过 9999");
+                }
+                quantities.put(bookId, merged);
+            }
+        } else {
+            List<Object> rawIds = Json.array(request, "shortageIds");
+            if (rawIds.isEmpty() || rawIds.size() > 100) {
+                throw new ApiException(400, "请选择 1 至 100 条缺书记录");
+            }
+            for (Object rawId : rawIds) {
+                long id = rawId instanceof Number number
+                    ? number.longValue()
+                    : Long.parseLong(String.valueOf(rawId));
+                if (!shortageIds.contains(id)) {
+                    shortageIds.add(id);
+                }
             }
         }
+        String shortagePlaceholders = manual ? null : placeholders(shortageIds.size());
 
         Connection connection = Database.open();
         boolean committed = false;
@@ -1492,32 +1640,32 @@ public final class OrderService {
                 }
             }
 
-            String placeholders = placeholders(shortageIds.size());
-            TreeMap<Long, Integer> quantities = new TreeMap<>();
-            int selectedCount = 0;
-            try (PreparedStatement statement = connection.prepareStatement("""
-                SELECT book_id, requested_quantity
-                  FROM shortage_request
-                 WHERE shortage_id IN (""" + placeholders + """
-                )
-                   AND status = 'OPEN'
-                 ORDER BY shortage_id
-                 FOR UPDATE
-                """)) {
-                bindLongs(statement, shortageIds);
-                try (ResultSet resultSet = statement.executeQuery()) {
-                    while (resultSet.next()) {
-                        selectedCount++;
-                        quantities.merge(
-                            resultSet.getLong("book_id"),
-                            resultSet.getInt("requested_quantity"),
-                            Integer::sum
-                        );
+            if (!manual) {
+                int selectedCount = 0;
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    SELECT book_id, requested_quantity
+                      FROM shortage_request
+                     WHERE shortage_id IN (""" + shortagePlaceholders + """
+                    )
+                       AND status = 'OPEN'
+                     ORDER BY shortage_id
+                     FOR UPDATE
+                    """)) {
+                    bindLongs(statement, shortageIds);
+                    try (ResultSet resultSet = statement.executeQuery()) {
+                        while (resultSet.next()) {
+                            selectedCount++;
+                            quantities.merge(
+                                resultSet.getLong("book_id"),
+                                resultSet.getInt("requested_quantity"),
+                                Integer::sum
+                            );
+                        }
                     }
                 }
-            }
-            if (selectedCount != shortageIds.size() || quantities.isEmpty()) {
-                throw new ApiException(409, "部分缺书记录已处理，请刷新后重试");
+                if (selectedCount != shortageIds.size() || quantities.isEmpty()) {
+                    throw new ApiException(409, "部分缺书记录已处理，请刷新后重试");
+                }
             }
 
             Map<Long, BigDecimal> costs = new LinkedHashMap<>();
@@ -1558,10 +1706,11 @@ public final class OrderService {
                 )
                 VALUES (?, ?, 'ORDERED', CURRENT_TIMESTAMP(6),
                         DATE_ADD(CURRENT_TIMESTAMP(6), INTERVAL 7 DAY),
-                        '由开放缺书记录生成')
+                        ?)
                 """, Statement.RETURN_GENERATED_KEYS)) {
                 statement.setString(1, purchaseNo);
                 statement.setLong(2, supplierId);
+                statement.setString(3, manual ? "员工主动补货" : "由开放缺书记录生成");
                 statement.executeUpdate();
                 try (ResultSet keys = statement.getGeneratedKeys()) {
                     keys.next();
@@ -1588,23 +1737,25 @@ public final class OrderService {
                 }
             }
 
-            try (PreparedStatement statement = connection.prepareStatement("""
-                UPDATE shortage_request
-                   SET status = 'ORDERED',
-                       purchase_order_id = ?,
-                       supplier_id = ?
-                 WHERE shortage_id IN (""" + placeholders + """
-                )
-                   AND status = 'OPEN'
-                """)) {
-                statement.setLong(1, purchaseId);
-                statement.setLong(2, supplierId);
-                int index = 3;
-                for (Long shortageId : shortageIds) {
-                    statement.setLong(index++, shortageId);
-                }
-                if (statement.executeUpdate() != shortageIds.size()) {
-                    throw new ApiException(409, "缺书状态发生变化，采购单已回滚");
+            if (!manual) {
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    UPDATE shortage_request
+                       SET status = 'ORDERED',
+                           purchase_order_id = ?,
+                           supplier_id = ?
+                     WHERE shortage_id IN (""" + shortagePlaceholders + """
+                    )
+                       AND status = 'OPEN'
+                    """)) {
+                    statement.setLong(1, purchaseId);
+                    statement.setLong(2, supplierId);
+                    int index = 3;
+                    for (Long shortageId : shortageIds) {
+                        statement.setLong(index++, shortageId);
+                    }
+                    if (statement.executeUpdate() != shortageIds.size()) {
+                        throw new ApiException(409, "缺书状态发生变化，采购单已回滚");
+                    }
                 }
             }
 
@@ -1615,6 +1766,7 @@ public final class OrderService {
                 "supplierName", supplierName,
                 "bookCount", quantities.size(),
                 "totalQuantity", quantities.values().stream().mapToInt(Integer::intValue).sum(),
+                "sourceType", manual ? "MANUAL" : "SHORTAGE",
                 "status", "ORDERED"
             );
         } catch (SQLException | RuntimeException exception) {
@@ -1873,14 +2025,11 @@ public final class OrderService {
                 updateOrderItemReservation(connection, orderItemId, reservedForItem);
                 int shortage = quantity - reservedForItem;
                 if (shortage > 0) {
-                    insertShortage(
-                        connection,
-                        bookId,
-                        customerId,
-                        orderItemId,
-                        shortage
+                    throw new ApiException(
+                        409,
+                        "《" + book.title() + "》库存不足，当前最多可购买 "
+                            + reservedForItem + " 本"
                     );
-                    shortageQuantity += shortage;
                 }
                 totalQuantity += quantity;
                 reservedQuantity += reservedForItem;
@@ -1958,7 +2107,17 @@ public final class OrderService {
             statement.execute();
         } catch (SQLException exception) {
             if ("45000".equals(exception.getSQLState())) {
-                throw new ApiException(409, exception.getMessage());
+                String message = exception.getMessage();
+                if (message != null && message.contains("Credit limit exceeded")) {
+                    message = "账户余额不足，请先充值，或由管理员调整信用额度";
+                } else if (message != null
+                    && message.contains("Payment exceeds remaining payable amount")) {
+                    message = "付款金额超过订单剩余应付金额";
+                } else if (message != null
+                    && message.contains("Cancelled order cannot be paid")) {
+                    message = "已取消订单不能付款";
+                }
+                throw new ApiException(409, message);
             }
             throw exception;
         }

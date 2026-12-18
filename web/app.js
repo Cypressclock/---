@@ -1,18 +1,20 @@
 const state = {
   books: [],
+  inventoryBooks: [],
   auth: null,
   profile: null,
   addresses: [],
   cart: new Map(),
   authKind: "customer",
   view: "shop",
-  supplierBooks: [],
-  creditPolicies: [],
+  adminTab: "overview",
+  adminCustomers: [],
+  adminInventory: [],
+  adminSuppliers: [],
+  balanceCustomerId: null,
 };
 
 const coverColors = ["#315675", "#985442", "#5c735f", "#8c6a3d", "#5d536f", "#7c4b4d"];
-
-let coverUpload = null;
 
 const elements = {
   connection: document.querySelector("#connectionStatus"),
@@ -39,7 +41,26 @@ const elements = {
   shortageList: document.querySelector("#shortageList"),
   purchaseList: document.querySelector("#purchaseList"),
   supplierSelect: document.querySelector("#supplierSelect"),
+  manualPurchaseForm: document.querySelector("#manualPurchaseForm"),
+  manualPurchaseBook: document.querySelector("#manualPurchaseBook"),
+  manualPurchaseSupplier: document.querySelector("#manualPurchaseSupplier"),
+  manualPurchaseQuantity: document.querySelector("#manualPurchaseQuantity"),
   adminGate: document.querySelector("#adminGate"),
+  adminWorkspace: document.querySelector("#adminWorkspace"),
+  userTab: document.querySelector("#userTab"),
+  usersPanel: document.querySelector("#usersPanel"),
+  staffTab: document.querySelector("#staffTab"),
+  staffPanel: document.querySelector("#staffPanel"),
+  staffCreateForm: document.querySelector("#staffCreateForm"),
+  staffList: document.querySelector("#staffList"),
+  staffFormError: document.querySelector("#staffFormError"),
+  customerAdminList: document.querySelector("#customerAdminList"),
+  customerBalanceDialog: document.querySelector("#customerBalanceDialog"),
+  customerBalanceForm: document.querySelector("#customerBalanceForm"),
+  balanceCustomerName: document.querySelector("#balanceCustomerName"),
+  balanceCurrentAmount: document.querySelector("#balanceCurrentAmount"),
+  balanceAdjustAmount: document.querySelector("#balanceAdjustAmount"),
+  balanceAdjustError: document.querySelector("#balanceAdjustError"),
   resultDialog: document.querySelector("#resultDialog"),
   orderResult: document.querySelector("#orderResult"),
   authDialog: document.querySelector("#authDialog"),
@@ -50,43 +71,15 @@ const elements = {
   authError: document.querySelector("#authError"),
   registerForm: document.querySelector("#registerForm"),
   registerError: document.querySelector("#registerError"),
-  bookForm: document.querySelector("#bookForm"),
-  bookError: document.querySelector("#bookError"),
-  bookSubmit: document.querySelector("#bookSubmit"),
-  bookCoverInput: document.querySelector("#bookCoverInput"),
-  bookCoverPreview: document.querySelector("#bookCoverPreview"),
-  bookCoverUrl: document.querySelector("#bookCoverUrl"),
-  clearCover: document.querySelector("#clearCover"),
-  publisherOptions: document.querySelector("#publisherOptions"),
-  seriesOptions: document.querySelector("#seriesOptions"),
-  bookSupplierSelect: document.querySelector("#bookSupplierSelect"),
-  shortageSupplierSelect: document.querySelector("#shortageSupplierSelect"),
-  adminShortageForm: document.querySelector("#adminShortageForm"),
-  customerBody: document.querySelector("#customerBody"),
-  supplierCatalogSelect: document.querySelector("#supplierCatalogSelect"),
-  refreshSupplierCatalog: document.querySelector("#refreshSupplierCatalog"),
-  supplierBookForm: document.querySelector("#supplierBookForm"),
-  supplierBookSelect: document.querySelector("#supplierBookSelect"),
-  supplierBookList: document.querySelector("#supplierBookList"),
-  profileDialog: document.querySelector("#profileDialog"),
-  profileForm: document.querySelector("#profileForm"),
-  profileError: document.querySelector("#profileError"),
-  addressDialog: document.querySelector("#addressDialog"),
-  addressForm: document.querySelector("#addressForm"),
-  addressError: document.querySelector("#addressError"),
-  addressList: document.querySelector("#addressList"),
-  customerShortageDialog: document.querySelector("#customerShortageDialog"),
-  customerShortageForm: document.querySelector("#customerShortageForm"),
-  customerShortageError: document.querySelector("#customerShortageError"),
-  customerBalanceDialog: document.querySelector("#customerBalanceDialog"),
-  customerBalanceForm: document.querySelector("#customerBalanceForm"),
-  customerBalanceError: document.querySelector("#customerBalanceError"),
-  balanceCustomerName: document.querySelector("#balanceCustomerName"),
-  customerCreditDialog: document.querySelector("#customerCreditDialog"),
-  customerCreditForm: document.querySelector("#customerCreditForm"),
-  customerCreditError: document.querySelector("#customerCreditError"),
-  creditCustomerName: document.querySelector("#creditCustomerName"),
-  creditLevelSelect: document.querySelector("#creditLevelSelect"),
+  passwordDialog: document.querySelector("#passwordDialog"),
+  passwordChangeForm: document.querySelector("#passwordChangeForm"),
+  passwordChangeError: document.querySelector("#passwordChangeError"),
+  rechargeDialog: document.querySelector("#rechargeDialog"),
+  rechargeForm: document.querySelector("#rechargeForm"),
+  rechargeAmount: document.querySelector("#rechargeAmount"),
+  rechargeCurrentBalance: document.querySelector("#rechargeCurrentBalance"),
+  rechargeError: document.querySelector("#rechargeError"),
+  rechargeSubmit: document.querySelector("#rechargeSubmit"),
   toast: document.querySelector("#toast"),
 };
 
@@ -102,6 +95,7 @@ async function initialize() {
   try {
     await Promise.all([loadBooks(), loadAuth()]);
     markConnection(true);
+    startInventoryPolling();
     if (new URLSearchParams(window.location.search).get("view") === "admin") {
       switchView("admin");
     }
@@ -152,190 +146,35 @@ function bindEvents() {
   document.querySelectorAll("[data-close-register]").forEach((button) => {
     button.addEventListener("click", () => elements.registerDialog.close());
   });
-  document.querySelectorAll("[data-close-profile]").forEach((button) => {
-    button.addEventListener("click", () => elements.profileDialog.close());
-  });
-  document.querySelectorAll("[data-close-address]").forEach((button) => {
-    button.addEventListener("click", () => elements.addressDialog.close());
-  });
-  document.querySelectorAll("[data-close-shortage]").forEach((button) => {
-    button.addEventListener("click", () => elements.customerShortageDialog.close());
-  });
-  document.querySelectorAll("[data-close-balance]").forEach((button) => {
-    button.addEventListener("click", () => elements.customerBalanceDialog.close());
-  });
-  document.querySelectorAll("[data-close-credit]").forEach((button) => {
-    button.addEventListener("click", () => elements.customerCreditDialog.close());
-  });
-  elements.profileForm.addEventListener("submit", submitProfile);
-  elements.addressForm.addEventListener("submit", submitAddress);
-  elements.customerShortageForm.addEventListener("submit", submitCustomerShortage);
-  elements.customerBalanceForm.addEventListener("submit", submitCustomerBalance);
-  elements.customerCreditForm.addEventListener("submit", submitCustomerCredit);
-  elements.adminShortageForm.addEventListener("submit", submitAdminShortage);
-  elements.supplierBookForm.addEventListener("submit", submitSupplierBook);
-  elements.supplierCatalogSelect.addEventListener("change", loadSupplierCatalog);
-  elements.refreshSupplierCatalog.addEventListener("click", loadSupplierCatalog);
 
   document.querySelector("#refreshAdmin").addEventListener("click", () => loadAdmin());
   document.querySelector("#createPurchaseButton").addEventListener("click", createPurchaseOrder);
-  document.querySelector("#openBookDialog").addEventListener("click", openBookDialog);
-  elements.bookForm.addEventListener("submit", submitBook);
-  elements.bookCoverInput.addEventListener("change", handleCoverSelection);
-  elements.clearCover.addEventListener("click", clearCover);
-  document.querySelectorAll("[data-jump]").forEach((button) => {
-    button.addEventListener("click", () => jumpTo(button.dataset.jump));
+  elements.manualPurchaseForm.addEventListener("submit", createManualPurchaseOrder);
+  document.querySelectorAll("[data-admin-tab]").forEach((button) => {
+    button.addEventListener("click", () => switchAdminTab(button.dataset.adminTab));
   });
-  document.addEventListener("keydown", handleShortcuts);
+  elements.staffCreateForm.addEventListener("submit", createStaff);
+  elements.passwordChangeForm.addEventListener("submit", changeOwnPassword);
+  elements.customerBalanceForm.addEventListener("submit", submitCustomerBalance);
+  document.querySelectorAll("[data-close-customer-balance]").forEach((button) => {
+    button.addEventListener("click", () => elements.customerBalanceDialog.close());
+  });
+  elements.rechargeForm.addEventListener("submit", submitRecharge);
+  document.querySelectorAll("[data-close-recharge]").forEach((button) => {
+    button.addEventListener("click", () => elements.rechargeDialog.close());
+  });
+  document.querySelectorAll("[data-recharge-preset]").forEach((button) => {
+    button.addEventListener("click", () => {
+      elements.rechargeAmount.value = button.dataset.rechargePreset;
+      elements.rechargeAmount.focus();
+    });
+  });
+  elements.passwordDialog.addEventListener("cancel", (event) => {
+    if (state.auth?.mustChangePassword) event.preventDefault();
+  });
   document.querySelectorAll("[data-close-dialog]").forEach((button) => {
     button.addEventListener("click", () => elements.resultDialog.close());
   });
-}
-
-function handleShortcuts(event) {
-  if (!event.altKey || event.ctrlKey || event.metaKey) return;
-  const tag = document.activeElement?.tagName;
-  if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
-  const key = event.key.toLowerCase();
-  const shopTargets = { "1": "shopCatalog", "2": "shopOrders", "0": "pageTop" };
-  const adminTargets = {
-    "1": "adminInventory",
-    "2": "adminOrdersSection",
-    "3": "adminShortages",
-    "4": "adminPurchase",
-    "5": "adminSuppliers",
-    "6": "adminCustomers",
-    "0": "pageTop",
-  };
-  if (state.view === "admin") {
-    if (key === "n") {
-      event.preventDefault();
-      openBookDialog();
-      return;
-    }
-    if (adminTargets[key]) {
-      event.preventDefault();
-      jumpTo(adminTargets[key]);
-    }
-    return;
-  }
-  if (shopTargets[key]) {
-    event.preventDefault();
-    jumpTo(shopTargets[key]);
-  }
-}
-
-function jumpTo(target) {
-  if (target === "pageTop") {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    return;
-  }
-  const element = document.getElementById(target);
-  if (!element) return;
-  const top = element.getBoundingClientRect().top + window.scrollY - 130;
-  window.scrollTo({ top: Math.max(top, 0), behavior: "smooth" });
-  element.classList.add("jump-flash");
-  clearTimeout(jumpTo.timer);
-  jumpTo.timer = setTimeout(() => element.classList.remove("jump-flash"), 1200);
-}
-
-function openBookDialog() {
-  if (!state.auth || state.auth.type !== "STAFF") {
-    openAuth("staff");
-    return;
-  }
-  elements.bookError.hidden = true;
-  jumpTo("adminBook");
-  setTimeout(() => elements.bookForm.querySelector("[name=isbn]").focus(), 350);
-}
-
-async function handleCoverSelection() {
-  const file = elements.bookCoverInput.files?.[0];
-  if (!file) {
-    clearCover();
-    return;
-  }
-  if (!file.type.startsWith("image/")) {
-    showToast("请选择图片文件作为封面", true);
-    clearCover();
-    return;
-  }
-  if (file.size > 5 * 1024 * 1024) {
-    showToast("封面不能超过 5MB", true);
-    clearCover();
-    return;
-  }
-  elements.clearCover.hidden = false;
-  coverUpload = readFileAsDataUrl(file)
-    .then(async (dataUrl) => {
-      elements.bookCoverPreview.innerHTML =
-        `<img src="${dataUrl}" alt="封面预览">`;
-      const result = await api("/api/admin/books/cover", {
-        method: "POST",
-        body: JSON.stringify({ fileName: file.name, dataUrl }),
-      });
-      elements.bookCoverUrl.value = result.coverUrl;
-      elements.bookCoverPreview.innerHTML =
-        `<img src="${escapeHtml(result.coverUrl)}" alt="封面预览">`;
-      return result;
-    })
-    .catch((error) => {
-      showToast(error.message, true);
-      clearCover();
-      throw error;
-    });
-  try {
-    await coverUpload;
-  } catch {
-    // The error is already shown next to the form.
-  }
-}
-
-function clearCover() {
-  coverUpload = null;
-  elements.bookCoverUrl.value = "";
-  elements.bookCoverInput.value = "";
-  elements.bookCoverPreview.innerHTML = "<span>＋</span><small>上传封面</small>";
-  elements.clearCover.hidden = true;
-}
-
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error("读取图片失败，请重试"));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function submitBook(event) {
-  event.preventDefault();
-  elements.bookError.hidden = true;
-  elements.bookSubmit.disabled = true;
-  if (coverUpload) {
-    try {
-      await coverUpload;
-    } catch {
-      elements.bookSubmit.disabled = false;
-      return;
-    }
-  }
-  const payload = Object.fromEntries(new FormData(elements.bookForm).entries());
-  try {
-    const result = await api("/api/admin/books", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    elements.bookForm.reset();
-    clearCover();
-    showToast(result.message);
-    await Promise.all([loadAdmin(), loadBooks()]);
-  } catch (error) {
-    elements.bookError.textContent = error.message;
-    elements.bookError.hidden = false;
-  } finally {
-    elements.bookSubmit.disabled = false;
-  }
 }
 
 function switchView(view) {
@@ -371,6 +210,9 @@ async function loadAuth() {
     state.addresses = [];
     renderStaffState();
   }
+  if (auth.mustChangePassword) {
+    showPasswordChangeDialog();
+  }
   updateCheckoutIdentity();
 }
 
@@ -380,6 +222,7 @@ function setLoggedOutState() {
   state.addresses = [];
   elements.accountButton.textContent = "登录";
   elements.customerOrdersLogin.hidden = false;
+  if (elements.passwordDialog.open) elements.passwordDialog.close();
   renderGuestCustomerArea();
   showAdminLocked();
   updateCheckoutIdentity();
@@ -518,25 +361,58 @@ function renderCustomerSnapshot() {
     ? (customer.creditLimit == null ? "不限额" : `额度 ¥${money(customer.creditLimit)}`)
     : "不可透支";
   elements.customerSnapshot.innerHTML = `
-    <div class="snapshot-facts">
-      <span>客户 <strong>${escapeHtml(customer.displayName)}</strong></span>
-      <span>${escapeHtml(customer.levelName)} · 折扣 <strong>${discountPercent(customer.discountRate)}</strong></span>
-      <span>账户余额 <strong>¥${money(customer.balance)}</strong></span>
-      <span>信用规则 <strong>${creditText}</strong></span>
-    </div>
-    <div class="snapshot-actions">
-      <button type="button" class="small-button" data-edit-profile>修改资料</button>
-      <button type="button" class="small-button" data-manage-address>地址管理</button>
-      <button type="button" class="small-button primary" data-request-book>缺书询价</button>
-    </div>
+    <span>客户 <strong>${escapeHtml(customer.displayName)}</strong></span>
+    <span>${escapeHtml(customer.levelName)} · 折扣 <strong>${discountPercent(customer.discountRate)}</strong></span>
+    <span class="customer-balance-pill">
+      账户余额 <strong>¥${money(customer.balance)}</strong>
+      <button class="recharge-trigger" type="button" data-open-recharge>充值</button>
+    </span>
+    <span>信用规则 <strong>${creditText}</strong></span>
   `;
-  document.querySelector("[data-edit-profile]").addEventListener("click", openProfileDialog);
-  document.querySelector("[data-manage-address]").addEventListener("click", openAddressDialog);
-  document.querySelector("[data-request-book]").addEventListener("click", () => {
-    elements.customerShortageForm.reset();
-    elements.customerShortageError.hidden = true;
-    elements.customerShortageDialog.showModal();
-  });
+  document.querySelector("[data-open-recharge]")?.addEventListener("click", openRechargeDialog);
+}
+
+function openRechargeDialog() {
+  if (!state.profile) {
+    openAuth("customer");
+    return;
+  }
+  elements.rechargeError.hidden = true;
+  elements.rechargeForm.reset();
+  elements.rechargeCurrentBalance.textContent = `¥${money(state.profile.balance)}`;
+  elements.rechargeDialog.showModal();
+  setTimeout(() => elements.rechargeAmount.focus(), 50);
+}
+
+async function submitRecharge(event) {
+  event.preventDefault();
+  elements.rechargeError.hidden = true;
+  const amount = Number(elements.rechargeAmount.value);
+  if (!Number.isFinite(amount) || amount < 1 || amount > 100000) {
+    elements.rechargeError.textContent = "单次充值金额需在 1.00 至 100000.00 元之间";
+    elements.rechargeError.hidden = false;
+    return;
+  }
+  elements.rechargeSubmit.disabled = true;
+  elements.rechargeSubmit.textContent = "充值处理中…";
+  const idempotencyKey =
+    `WEB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    const result = await api("/api/customer/recharge", {
+      method: "POST",
+      body: JSON.stringify({ amount, idempotencyKey }),
+    });
+    elements.rechargeDialog.close();
+    elements.rechargeForm.reset();
+    showToast(`充值成功，当前余额 ¥${money(result.balance)}`);
+    await Promise.all([loadCustomerData(), loadBooks()]);
+  } catch (error) {
+    elements.rechargeError.textContent = error.message;
+    elements.rechargeError.hidden = false;
+  } finally {
+    elements.rechargeSubmit.disabled = false;
+    elements.rechargeSubmit.textContent = "确认充值";
+  }
 }
 
 function renderAddressOptions() {
@@ -550,160 +426,6 @@ function renderAddressOptions() {
     ? previous
     : state.addresses[0]?.addressId;
   if (selected) elements.checkoutAddress.value = String(selected);
-}
-
-function openProfileDialog() {
-  const customer = state.profile;
-  if (!customer) return;
-  elements.profileForm.elements.displayName.value = customer.displayName || "";
-  elements.profileForm.elements.phone.value = customer.phone || "";
-  elements.profileForm.elements.email.value = customer.email || "";
-  elements.profileError.hidden = true;
-  elements.profileDialog.showModal();
-}
-
-async function submitProfile(event) {
-  event.preventDefault();
-  elements.profileError.hidden = true;
-  const payload = Object.fromEntries(new FormData(elements.profileForm).entries());
-  try {
-    const profile = await api("/api/customer/profile", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    state.profile = profile;
-    state.auth.displayName = profile.displayName;
-    elements.accountButton.textContent = `${profile.displayName} · 退出`;
-    elements.profileDialog.close();
-    renderCustomerSnapshot();
-    updateCheckoutIdentity();
-    showToast("个人资料已更新");
-  } catch (error) {
-    elements.profileError.textContent = error.message;
-    elements.profileError.hidden = false;
-  }
-}
-
-function openAddressDialog() {
-  elements.addressForm.reset();
-  elements.addressForm.elements.addressId.value = "";
-  elements.addressError.hidden = true;
-  renderAddressList();
-  elements.addressDialog.showModal();
-}
-
-function renderAddressList() {
-  if (state.addresses.length === 0) {
-    elements.addressList.innerHTML = '<div class="empty-state">还没有收货地址。</div>';
-    return;
-  }
-  elements.addressList.innerHTML = state.addresses.map((address) => `
-    <article class="address-card ${address.isDefault ? "default" : ""}">
-      <div>
-        <strong>${escapeHtml(address.receiverName)}</strong>
-        <span>${escapeHtml(address.receiverPhone)}</span>
-        <p>${escapeHtml(`${address.province}${address.city}${address.district || ""}${address.addressLine}`)}</p>
-        ${address.isDefault ? '<span class="status">默认地址</span>' : ""}
-      </div>
-      <div class="address-actions">
-        <button type="button" class="small-button" data-edit-address="${address.addressId}">编辑</button>
-        ${address.isDefault ? "" : `<button type="button" class="small-button" data-default-address="${address.addressId}">设为默认</button>`}
-        <button type="button" class="small-button danger" data-delete-address="${address.addressId}">删除</button>
-      </div>
-    </article>
-  `).join("");
-  document.querySelectorAll("[data-edit-address]").forEach((button) => {
-    button.addEventListener("click", () => editAddress(Number(button.dataset.editAddress)));
-  });
-  document.querySelectorAll("[data-default-address]").forEach((button) => {
-    button.addEventListener("click", () => setDefaultAddress(Number(button.dataset.defaultAddress)));
-  });
-  document.querySelectorAll("[data-delete-address]").forEach((button) => {
-    button.addEventListener("click", () => deleteAddress(Number(button.dataset.deleteAddress)));
-  });
-}
-
-function editAddress(addressId) {
-  const address = state.addresses.find((item) => item.addressId === addressId);
-  if (!address) return;
-  const form = elements.addressForm;
-  form.elements.addressId.value = address.addressId;
-  form.elements.receiverName.value = address.receiverName || "";
-  form.elements.receiverPhone.value = address.receiverPhone || "";
-  form.elements.province.value = address.province || "";
-  form.elements.city.value = address.city || "";
-  form.elements.district.value = address.district || "";
-  form.elements.addressLine.value = address.addressLine || "";
-  form.elements.isDefault.checked = address.isDefault;
-  elements.addressError.hidden = true;
-}
-
-async function submitAddress(event) {
-  event.preventDefault();
-  elements.addressError.hidden = true;
-  const payload = Object.fromEntries(new FormData(elements.addressForm).entries());
-  payload.isDefault = elements.addressForm.elements.isDefault.checked;
-  try {
-    state.addresses = await api("/api/customer/addresses", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    elements.addressForm.reset();
-    elements.addressForm.elements.addressId.value = "";
-    renderAddressOptions();
-    renderAddressList();
-    showToast("收货地址已保存");
-  } catch (error) {
-    elements.addressError.textContent = error.message;
-    elements.addressError.hidden = false;
-  }
-}
-
-async function setDefaultAddress(addressId) {
-  try {
-    state.addresses = await api(`/api/customer/addresses/${addressId}/default`, {
-      method: "POST",
-      body: "{}",
-    });
-    renderAddressOptions();
-    renderAddressList();
-    showToast("默认地址已更新");
-  } catch (error) {
-    showToast(error.message, true);
-  }
-}
-
-async function deleteAddress(addressId) {
-  if (!window.confirm("确定删除这个收货地址吗？")) return;
-  try {
-    state.addresses = await api(`/api/customer/addresses/${addressId}/delete`, {
-      method: "POST",
-      body: "{}",
-    });
-    renderAddressOptions();
-    renderAddressList();
-    showToast("收货地址已删除");
-  } catch (error) {
-    showToast(error.message, true);
-  }
-}
-
-async function submitCustomerShortage(event) {
-  event.preventDefault();
-  elements.customerShortageError.hidden = true;
-  const payload = Object.fromEntries(new FormData(elements.customerShortageForm).entries());
-  try {
-    const result = await api("/api/customer/shortages", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    elements.customerShortageDialog.close();
-    elements.customerShortageForm.reset();
-    showToast(result.message);
-  } catch (error) {
-    elements.customerShortageError.textContent = error.message;
-    elements.customerShortageError.hidden = false;
-  }
 }
 
 function updateCheckoutIdentity() {
@@ -721,23 +443,30 @@ function updateCheckoutIdentity() {
   updateCartSummary();
 }
 
-async function loadBooks() {
-  elements.bookGrid.innerHTML = '<div class="loading-state">正在从数据库读取图书目录…</div>';
+async function loadBooks({ silent = false } = {}) {
+  if (!silent) {
+    elements.bookGrid.innerHTML = '<div class="loading-state">正在从数据库读取图书目录…</div>';
+  }
   const query = elements.search.value.trim();
   try {
     state.books = await api(`/api/books?q=${encodeURIComponent(query)}`);
+    if (!query) {
+      state.inventoryBooks = state.books;
+      reconcileCartWithInventory(state.inventoryBooks);
+    }
     renderBooks();
-    renderSupplierBookOptions();
     markConnection(true);
   } catch (error) {
-    elements.bookGrid.innerHTML = `<div class="empty-state">${escapeHtml(error.message)}</div>`;
+    if (!silent) {
+      elements.bookGrid.innerHTML = `<div class="empty-state">${escapeHtml(error.message)}</div>`;
+    }
     markConnection(false);
-    throw error;
+    if (!silent) throw error;
   }
 }
 
 function renderBooks() {
-  elements.resultText.textContent = `共 ${state.books.length} 本符合条件的图书`;
+  elements.resultText.textContent = `共 ${state.books.length} 本 · 库存实时自动刷新`;
   if (state.books.length === 0) {
     elements.bookGrid.innerHTML =
       '<div class="empty-state">没有找到图书。试试书名、作者、出版社或关键词。</div>';
@@ -748,19 +477,14 @@ function renderBooks() {
     const stockClass = book.available <= 3 ? "stock low" : "stock";
     const stockText = book.available > 0
       ? `可用 ${book.available} 本`
-      : "暂时缺货，可预订";
+      : "库存为 0，暂不可购买";
     const keywords = (book.keywords || "").split(",").filter(Boolean).slice(0, 2);
-    const cover = book.coverUrl
-      ? `<div class="book-cover has-image">
-           <img src="${escapeHtml(book.coverUrl)}" alt="${escapeHtml(book.title)}封面">
-         </div>`
-      : `<div class="book-cover" style="--cover:${coverColors[book.coverTone % coverColors.length]}">
-           <strong>${escapeHtml(shortTitle(book.title))}</strong>
-           <small>${escapeHtml(book.publisher || "")}</small>
-         </div>`;
     return `
       <article class="book-item">
-        ${cover}
+        <div class="book-cover" style="--cover:${coverColors[book.coverTone % coverColors.length]}">
+          <strong>${escapeHtml(shortTitle(book.title))}</strong>
+          <small>${escapeHtml(book.publisher || "")}</small>
+        </div>
         <div class="book-info">
           <h3 title="${escapeHtml(book.title)}">${escapeHtml(book.title)}</h3>
           <div class="book-meta">
@@ -776,7 +500,8 @@ function renderBooks() {
               <div class="price"><small>¥</small>${money(book.price)}</div>
             </div>
             <button class="add-cart" data-add-book="${book.bookId}"
-                    aria-label="将《${escapeHtml(book.title)}》加入购物车">+</button>
+                    ${book.available <= 0 ? "disabled" : ""}
+                    aria-label="将《${escapeHtml(book.title)}》加入购物车">${book.available <= 0 ? "×" : "+"}</button>
           </div>
         </div>
       </article>
@@ -843,7 +568,15 @@ function renderCustomerOrders(orders) {
 function addToCart(bookId) {
   const book = state.books.find((item) => item.bookId === bookId);
   if (!book) return;
+  if (book.available <= 0) {
+    showToast(`《${book.title}》库存为 0，暂时无法购买`, true);
+    return;
+  }
   const current = state.cart.get(bookId) || { book, quantity: 0 };
+  if (current.quantity >= book.available) {
+    showToast(`《${book.title}》最多可购买 ${book.available} 本`, true);
+    return;
+  }
   current.quantity += 1;
   state.cart.set(bookId, current);
   updateCart();
@@ -866,7 +599,8 @@ function updateCart() {
         <div class="quantity-control">
           <button data-decrease="${book.bookId}" aria-label="减少数量">−</button>
           <span>${amount}</span>
-          <button data-increase="${book.bookId}" aria-label="增加数量">+</button>
+          <button data-increase="${book.bookId}" aria-label="增加数量"
+                  ${amount >= book.available ? "disabled" : ""}>+</button>
         </div>
         <button class="remove-item" data-remove="${book.bookId}" aria-label="移除">×</button>
       </div>
@@ -890,6 +624,10 @@ function updateCart() {
 function changeCart(bookId, delta) {
   const item = state.cart.get(bookId);
   if (!item) return;
+  if (delta > 0 && item.quantity >= item.book.available) {
+    showToast(`《${item.book.title}》最多可购买 ${item.book.available} 本`, true);
+    return;
+  }
   item.quantity += delta;
   if (item.quantity <= 0) state.cart.delete(bookId);
   updateCart();
@@ -899,9 +637,11 @@ function updateCartSummary() {
   const discount = state.profile ? Number(state.profile.discountRate) : 1;
   let quantity = 0;
   let gross = 0;
+  let stockInvalid = false;
   for (const { book, quantity: amount } of state.cart.values()) {
     quantity += amount;
     gross += Number(book.price) * amount;
+    if (amount > book.available) stockInvalid = true;
   }
   elements.cartQuantity.textContent = String(quantity);
   elements.discountPreview.textContent = state.profile
@@ -911,7 +651,65 @@ function updateCartSummary() {
   elements.checkoutButton.disabled =
     state.cart.size === 0
     || state.auth?.type !== "CUSTOMER"
-    || !elements.checkoutAddress.value;
+    || !elements.checkoutAddress.value
+    || stockInvalid;
+}
+
+function reconcileCartWithInventory(latestBooks) {
+  const latest = new Map(latestBooks.map((book) => [book.bookId, book]));
+  let changed = false;
+  for (const [bookId, item] of state.cart.entries()) {
+    const current = latest.get(bookId);
+    if (!current || current.available <= 0) {
+      state.cart.delete(bookId);
+      changed = true;
+    } else {
+      item.book = current;
+      if (item.quantity > current.available) {
+        item.quantity = current.available;
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    updateCart();
+    showToast("库存发生变化，购物车数量已自动调整", true);
+  }
+}
+
+let inventoryPollInFlight = false;
+function startInventoryPolling() {
+  window.setInterval(async () => {
+    if (document.visibilityState !== "visible" || inventoryPollInFlight) return;
+    inventoryPollInFlight = true;
+    try {
+      if (state.view === "shop") {
+        const latestBooks = await api("/api/books");
+        state.inventoryBooks = latestBooks;
+        const latest = new Map(latestBooks.map((book) => [book.bookId, book]));
+        state.books = state.books.map((book) => latest.get(book.bookId) || book);
+        reconcileCartWithInventory(latestBooks);
+        renderBooks();
+      } else if (
+        state.view === "admin"
+        && state.auth?.type === "STAFF"
+        && ["overview", "inventory"].includes(state.adminTab)
+      ) {
+        const [summary, inventory] = await Promise.all([
+          api("/api/admin/summary"),
+          api("/api/admin/inventory"),
+        ]);
+        state.adminInventory = inventory;
+        renderMetrics(summary);
+        renderInventory(inventory);
+        renderManualPurchaseOptions();
+      }
+    } catch (error) {
+      markConnection(false);
+    } finally {
+      inventoryPollInFlight = false;
+    }
+  }, 5000);
 }
 
 function openCart() {
@@ -1021,16 +819,48 @@ async function cancelOrder(orderNo, button) {
 function showAdminLocked() {
   document.querySelector("#adminView").classList.add("locked");
   elements.adminGate.hidden = false;
+  elements.adminWorkspace.hidden = true;
   elements.metricGrid.innerHTML = "";
   elements.inventoryBody.innerHTML = "";
   elements.adminOrders.innerHTML = "";
   elements.shortageList.innerHTML = "";
   elements.purchaseList.innerHTML = "";
+  elements.customerAdminList.innerHTML = "";
 }
 
 function unlockAdmin() {
   document.querySelector("#adminView").classList.remove("locked");
   elements.adminGate.hidden = true;
+  elements.adminWorkspace.hidden = false;
+  const savedTab = localStorage.getItem("bookstore.adminTab") || state.adminTab || "overview";
+  switchAdminTab(savedTab);
+}
+
+function switchAdminTab(tab) {
+  const targetButton = document.querySelector(`[data-admin-tab="${tab}"]`);
+  const allowed = targetButton && !targetButton.hidden;
+  const activeTab = allowed ? tab : "overview";
+  state.adminTab = activeTab;
+  localStorage.setItem("bookstore.adminTab", activeTab);
+
+  document.querySelectorAll("[data-admin-tab]").forEach((button) => {
+    const active = button.dataset.adminTab === activeTab;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll("[data-admin-panel]").forEach((panel) => {
+    const active = panel.dataset.adminPanel === activeTab;
+    panel.classList.toggle("active", active);
+    panel.hidden = !active;
+  });
+
+  if (window.matchMedia("(max-width: 960px)").matches) {
+    document.querySelector(`[data-admin-tab="${activeTab}"]`)?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+      inline: "center",
+    });
+  }
 }
 
 async function loadAdmin() {
@@ -1038,49 +868,373 @@ async function loadAdmin() {
     showAdminLocked();
     return;
   }
+  const isAdmin = state.auth.staffRole === "ADMIN";
+  const canManageCustomers = ["ADMIN", "SALES"].includes(state.auth.staffRole);
+  const canPurchase = ["ADMIN", "PURCHASE"].includes(state.auth.staffRole);
+  elements.staffTab.hidden = !isAdmin;
+  elements.userTab.hidden = !canManageCustomers;
+  if (!isAdmin && state.adminTab === "staff") {
+    state.adminTab = "overview";
+  }
+  if (!canManageCustomers && state.adminTab === "users") {
+    state.adminTab = "overview";
+  }
   unlockAdmin();
-  const role = state.auth.staffRole;
-  const canManageCustomers = ["ADMIN", "SALES"].includes(role);
-  const canRegisterShortage = ["ADMIN", "SALES", "PURCHASE"].includes(role);
-  const canEditSupplierCatalog = ["ADMIN", "PURCHASE", "CATALOG"].includes(role);
-  document.querySelector("#adminCustomers").hidden = !canManageCustomers;
-  document.querySelector("#adminShortageForm").hidden = !canRegisterShortage;
-  document.querySelector("#supplierBookForm").hidden = !canEditSupplierCatalog;
   document.querySelector("#refreshAdmin").disabled = true;
   try {
-    const [
-      summary, inventory, orders, shortages, suppliers, purchases,
-      publishers, series, customers, creditPolicies,
-    ] = await Promise.all([
-      api("/api/admin/summary"),
-      api("/api/admin/inventory"),
-      api("/api/admin/orders"),
-      api("/api/admin/shortages"),
-      api("/api/admin/suppliers"),
-      api("/api/admin/purchase-orders"),
-      api("/api/admin/publishers"),
-      api("/api/admin/series"),
-      canManageCustomers ? api("/api/admin/customers") : Promise.resolve([]),
-      canManageCustomers ? api("/api/admin/credit-policies") : Promise.resolve([]),
-    ]);
+    const [summary, inventory, orders, shortages, suppliers, purchases, staffMembers, customers] =
+      await Promise.all([
+        api("/api/admin/summary"),
+        api("/api/admin/inventory"),
+        api("/api/admin/orders"),
+        api("/api/admin/shortages"),
+        api("/api/admin/suppliers"),
+        api("/api/admin/purchase-orders"),
+        isAdmin ? api("/api/admin/staff") : Promise.resolve([]),
+        canManageCustomers ? api("/api/admin/customers") : Promise.resolve([]),
+      ]);
     renderMetrics(summary);
+    state.adminInventory = inventory;
     renderInventory(inventory);
     renderAdminOrders(orders);
     renderShortages(shortages);
+    state.adminSuppliers = suppliers;
     renderSuppliers(suppliers);
+    elements.manualPurchaseForm.hidden = !canPurchase;
+    document.querySelector("#createPurchaseButton").hidden = !canPurchase;
+    renderManualPurchaseOptions();
     renderPurchases(purchases);
-    renderPublishers(publishers);
-    renderSeries(series);
-    renderCustomers(customers);
-    renderCreditPolicies(creditPolicies);
-    renderSupplierBookOptions();
-    await loadSupplierCatalog();
+    if (isAdmin) renderStaffMembers(staffMembers);
+    if (canManageCustomers) {
+      state.adminCustomers = customers;
+      renderCustomerAdmin(customers);
+    }
     markConnection(true);
   } catch (error) {
     showToast(error.message, true);
     markConnection(false);
   } finally {
     document.querySelector("#refreshAdmin").disabled = false;
+  }
+}
+
+function renderStaffMembers(rows) {
+  if (rows.length === 0) {
+    elements.staffList.innerHTML = '<div class="empty-state">暂无员工账号。</div>';
+    return;
+  }
+  const roleLabels = {
+    ADMIN: "管理员",
+    CATALOG: "目录管理员",
+    PURCHASE: "采购员",
+    SALES: "销售员",
+    WAREHOUSE: "仓管员",
+  };
+  elements.staffList.innerHTML = rows.map((staff) => `
+    <article class="staff-card">
+      <div>
+        <strong>${escapeHtml(staff.fullName)}</strong>
+        <span>${escapeHtml(staff.username)} · ID ${staff.staffId}</span>
+      </div>
+      <div>
+        <select class="staff-role-select" data-staff-role="${staff.staffId}">
+          ${Object.entries(roleLabels).map(([code, label]) =>
+            `<option value="${code}" ${staff.roleCode === code ? "selected" : ""}>${label}</option>`
+          ).join("")}
+        </select>
+      </div>
+      <div>
+        <span class="status ${staff.active ? "" : "alert"}">${staff.active ? "已启用" : "已停用"}</span>
+        ${staff.mustChangePassword ? '<span class="status unpaid">需改密</span>' : ""}
+      </div>
+      <div class="staff-card-actions">
+        <button class="small-button" data-save-role="${staff.staffId}">保存角色</button>
+        <button class="small-button" data-reset-staff-password="${staff.staffId}">重置密码</button>
+        <button class="small-button ${staff.active ? "" : "primary"}"
+                data-toggle-staff="${staff.staffId}"
+                data-active="${staff.active}">
+          ${staff.active ? "停用" : "启用"}
+        </button>
+      </div>
+    </article>
+  `).join("");
+
+  document.querySelectorAll("[data-save-role]").forEach((button) => {
+    button.addEventListener("click", () => saveStaffRole(
+      Number(button.dataset.saveRole),
+      button
+    ));
+  });
+  document.querySelectorAll("[data-reset-staff-password]").forEach((button) => {
+    button.addEventListener("click", () => resetStaffPassword(
+      Number(button.dataset.resetStaffPassword)
+    ));
+  });
+  document.querySelectorAll("[data-toggle-staff]").forEach((button) => {
+    button.addEventListener("click", () => toggleStaffActive(
+      Number(button.dataset.toggleStaff),
+      button.dataset.active === "true",
+      button
+    ));
+  });
+}
+
+function renderCustomerAdmin(rows) {
+  if (rows.length === 0) {
+    elements.customerAdminList.innerHTML = '<div class="empty-state">暂无顾客账号。</div>';
+    return;
+  }
+  elements.customerAdminList.innerHTML = rows.map((customer) => {
+    const active = customer.status === "ACTIVE";
+    return `
+      <article class="customer-admin-card">
+        <div>
+          <strong>${escapeHtml(customer.displayName)}</strong>
+          <small>${escapeHtml(customer.loginName)} · ID ${customer.customerId}</small>
+          <small>${escapeHtml(customer.email || customer.phone || "未填写联系方式")}</small>
+        </div>
+        <div class="customer-admin-figures">
+          <span>余额 <strong>¥${money(customer.balance)}</strong></span>
+          <span>${escapeHtml(customer.levelName)} · 折扣 ${discountPercent(customer.discountRate)}</span>
+          <span>地址 ${customer.addressCount} 条</span>
+          <span class="status ${active ? "" : "alert"}">${active ? "已启用" : "已停用"}</span>
+          ${customer.mustChangePassword ? '<span class="status unpaid">需改密</span>' : ""}
+        </div>
+        <div class="customer-admin-actions">
+          <button class="small-button primary" data-adjust-customer="${customer.customerId}">调整余额</button>
+          <select class="customer-credit-select" data-customer-credit="${customer.customerId}">
+            ${[1, 2, 3, 4, 5].map((level) =>
+              `<option value="${level}" ${customer.creditLevel === level ? "selected" : ""}>${level} 级信用</option>`
+            ).join("")}
+          </select>
+          <button class="small-button" data-save-customer-credit="${customer.customerId}">保存等级</button>
+          <button class="small-button" data-reset-customer-password="${customer.customerId}">重置密码</button>
+          <button class="small-button ${active ? "" : "primary"}"
+                  data-toggle-customer="${customer.customerId}"
+                  data-customer-active="${active}">${active ? "停用" : "启用"}</button>
+        </div>
+      </article>
+    `;
+  }).join("");
+
+  document.querySelectorAll("[data-adjust-customer]").forEach((button) => {
+    button.addEventListener("click", () =>
+      openCustomerBalanceDialog(Number(button.dataset.adjustCustomer))
+    );
+  });
+  document.querySelectorAll("[data-save-customer-credit]").forEach((button) => {
+    button.addEventListener("click", () =>
+      saveCustomerCreditLevel(Number(button.dataset.saveCustomerCredit), button)
+    );
+  });
+  document.querySelectorAll("[data-reset-customer-password]").forEach((button) => {
+    button.addEventListener("click", () =>
+      resetCustomerPassword(Number(button.dataset.resetCustomerPassword))
+    );
+  });
+  document.querySelectorAll("[data-toggle-customer]").forEach((button) => {
+    button.addEventListener("click", () => toggleCustomerStatus(
+      Number(button.dataset.toggleCustomer),
+      button.dataset.customerActive === "true",
+      button
+    ));
+  });
+}
+
+function openCustomerBalanceDialog(customerId) {
+  const customer = state.adminCustomers.find((item) => item.customerId === customerId);
+  if (!customer) return;
+  state.balanceCustomerId = customerId;
+  elements.balanceCustomerName.textContent = `${customer.displayName}（${customer.loginName}）`;
+  elements.balanceCurrentAmount.textContent = `¥${money(customer.balance)}`;
+  elements.balanceAdjustError.hidden = true;
+  elements.customerBalanceForm.reset();
+  elements.customerBalanceDialog.showModal();
+  setTimeout(() => elements.balanceAdjustAmount.focus(), 50);
+}
+
+async function submitCustomerBalance(event) {
+  event.preventDefault();
+  elements.balanceAdjustError.hidden = true;
+  const amount = Number(elements.balanceAdjustAmount.value);
+  if (!Number.isFinite(amount) || amount === 0) {
+    elements.balanceAdjustError.textContent = "调整金额不能为 0";
+    elements.balanceAdjustError.hidden = false;
+    return;
+  }
+  const form = new FormData(elements.customerBalanceForm);
+  const submit = elements.customerBalanceForm.querySelector("button[type=submit]");
+  submit.disabled = true;
+  try {
+    const result = await api(`/api/admin/customers/${state.balanceCustomerId}/balance`, {
+      method: "POST",
+      body: JSON.stringify({
+        amount,
+        reason: String(form.get("reason") || ""),
+        idempotencyKey: `WEB-ADJUST-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      }),
+    });
+    elements.customerBalanceDialog.close();
+    showToast(`余额已更新为 ¥${money(result.balance)}`);
+    await loadAdmin();
+  } catch (error) {
+    elements.balanceAdjustError.textContent = error.message;
+    elements.balanceAdjustError.hidden = false;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function saveCustomerCreditLevel(customerId, button) {
+  const select = document.querySelector(`[data-customer-credit="${customerId}"]`);
+  button.disabled = true;
+  try {
+    const result = await api(`/api/admin/customers/${customerId}/credit-level`, {
+      method: "POST",
+      body: JSON.stringify({ creditLevel: Number(select.value) }),
+    });
+    showToast(result.message);
+    await loadAdmin();
+  } catch (error) {
+    showToast(error.message, true);
+    button.disabled = false;
+  }
+}
+
+async function resetCustomerPassword(customerId) {
+  const newPassword = window.prompt("输入新的临时密码（至少 8 位，包含字母和数字）");
+  if (newPassword == null) return;
+  try {
+    const result = await api(`/api/admin/customers/${customerId}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ newPassword }),
+    });
+    showToast(result.message);
+    await loadAdmin();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+async function toggleCustomerStatus(customerId, currentlyActive, button) {
+  button.disabled = true;
+  try {
+    const result = await api(`/api/admin/customers/${customerId}/status`, {
+      method: "POST",
+      body: JSON.stringify({ active: !currentlyActive }),
+    });
+    showToast(result.message);
+    await loadAdmin();
+  } catch (error) {
+    showToast(error.message, true);
+    button.disabled = false;
+  }
+}
+
+async function createStaff(event) {
+  event.preventDefault();
+  elements.staffFormError.hidden = true;
+  const form = new FormData(elements.staffCreateForm);
+  const payload = Object.fromEntries(form.entries());
+  const submit = elements.staffCreateForm.querySelector("button[type=submit]");
+  submit.disabled = true;
+  try {
+    const result = await api("/api/admin/staff", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    elements.staffCreateForm.reset();
+    showToast(`${result.fullName} 的员工账号已创建，首次登录需修改密码`);
+    await loadAdmin();
+  } catch (error) {
+    elements.staffFormError.textContent = error.message;
+    elements.staffFormError.hidden = false;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function saveStaffRole(staffId, button) {
+  const select = document.querySelector(`[data-staff-role="${staffId}"]`);
+  button.disabled = true;
+  try {
+    const result = await api(`/api/admin/staff/${staffId}/role`, {
+      method: "POST",
+      body: JSON.stringify({ roleCode: select.value }),
+    });
+    showToast(result.message);
+    await loadAdmin();
+  } catch (error) {
+    showToast(error.message, true);
+    button.disabled = false;
+  }
+}
+
+async function toggleStaffActive(staffId, currentlyActive, button) {
+  button.disabled = true;
+  try {
+    const result = await api(`/api/admin/staff/${staffId}/status`, {
+      method: "POST",
+      body: JSON.stringify({ active: !currentlyActive }),
+    });
+    showToast(result.message);
+    await loadAdmin();
+  } catch (error) {
+    showToast(error.message, true);
+    button.disabled = false;
+  }
+}
+
+async function resetStaffPassword(staffId) {
+  const newPassword = window.prompt("输入新的临时密码（至少 8 位，包含字母和数字）");
+  if (newPassword == null) return;
+  try {
+    const result = await api(`/api/admin/staff/${staffId}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ newPassword }),
+    });
+    showToast(result.message);
+    await loadAdmin();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+function showPasswordChangeDialog() {
+  elements.passwordChangeError.hidden = true;
+  elements.passwordChangeForm.reset();
+  elements.passwordDialog.showModal();
+}
+
+async function changeOwnPassword(event) {
+  event.preventDefault();
+  elements.passwordChangeError.hidden = true;
+  const form = new FormData(elements.passwordChangeForm);
+  const currentPassword = String(form.get("currentPassword") || "");
+  const newPassword = String(form.get("newPassword") || "");
+  const confirmPassword = String(form.get("confirmPassword") || "");
+  if (newPassword !== confirmPassword) {
+    elements.passwordChangeError.textContent = "两次输入的新密码不一致";
+    elements.passwordChangeError.hidden = false;
+    return;
+  }
+  const submit = elements.passwordChangeForm.querySelector("button[type=submit]");
+  submit.disabled = true;
+  const loginKind = state.auth?.type === "CUSTOMER" ? "customer" : "staff";
+  try {
+    await api("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    elements.passwordDialog.close();
+    setLoggedOutState();
+    showToast("密码已修改，请使用新密码重新登录");
+    openAuth(loginKind);
+  } catch (error) {
+    elements.passwordChangeError.textContent = error.message;
+    elements.passwordChangeError.hidden = false;
+  } finally {
+    submit.disabled = false;
   }
 }
 
@@ -1101,6 +1255,7 @@ function renderMetrics(summary) {
 }
 
 function renderInventory(rows) {
+  const canPurchase = ["ADMIN", "PURCHASE"].includes(state.auth?.staffRole);
   elements.inventoryBody.innerHTML = rows.map((row) => `
     <tr>
       <td>${escapeHtml(row.title)}</td>
@@ -1111,9 +1266,18 @@ function renderInventory(rows) {
       <td>${row.minStock}</td>
       <td><span class="status ${row.belowMinStock ? "alert" : ""}">
         ${row.belowMinStock ? "需要补货" : "库存正常"}
-      </span></td>
+      </span>
+      ${canPurchase
+        ? `<button class="small-button inventory-replenish" data-replenish-book="${row.bookId}">补货</button>`
+        : ""}
+      </td>
     </tr>
   `).join("");
+  document.querySelectorAll("[data-replenish-book]").forEach((button) => {
+    button.addEventListener("click", () =>
+      startManualReplenishment(Number(button.dataset.replenishBook))
+    );
+  });
 }
 
 function renderAdminOrders(orders) {
@@ -1178,267 +1342,64 @@ function renderShortages(rows) {
   });
 }
 
-function setSelectOptions(select, optionsHtml, placeholder = "") {
-  const previous = select.value;
-  select.innerHTML = placeholder + optionsHtml;
-  if ([...select.options].some((option) => option.value === previous)) {
-    select.value = previous;
-  }
-}
-
 function renderSuppliers(rows) {
   const options = rows.map((supplier) =>
     `<option value="${supplier.supplierId}">${escapeHtml(supplier.supplierName)}</option>`
   ).join("");
-  setSelectOptions(elements.supplierSelect, options);
-  setSelectOptions(elements.supplierCatalogSelect, options);
-  setSelectOptions(elements.shortageSupplierSelect, options, '<option value="">暂不指定</option>');
-  setSelectOptions(elements.bookSupplierSelect, options, '<option value="">暂不关联</option>');
+  elements.supplierSelect.innerHTML = options;
+  elements.manualPurchaseSupplier.innerHTML = options;
 }
 
-function renderPublishers(rows) {
-  elements.publisherOptions.innerHTML = rows.map((publisher) =>
-    `<option value="${escapeHtml(publisher.publisherName)}"></option>`
+function renderManualPurchaseOptions() {
+  const previous = Number(elements.manualPurchaseBook.value);
+  elements.manualPurchaseBook.innerHTML = state.adminInventory.map((book) =>
+    `<option value="${book.bookId}">${escapeHtml(book.title)} · 可用 ${book.available} / 最低 ${book.minStock}</option>`
   ).join("");
-}
-
-function renderSeries(rows) {
-  elements.seriesOptions.innerHTML = rows.map((series) =>
-    `<option value="${escapeHtml(series.seriesName)}"></option>`
-  ).join("");
-}
-
-function renderCreditPolicies(rows) {
-  state.creditPolicies = rows;
-  const options = rows.map((policy) => `
-    <option value="${policy.creditLevel}">
-      ${escapeHtml(policy.levelName)} · ${discountPercent(policy.discountRate)}
-      ${policy.allowCredit ? ` · 额度 ${policy.creditLimit == null ? "不限" : `¥${money(policy.creditLimit)}`}` : " · 不可透支"}
-    </option>
-  `).join("");
-  setSelectOptions(elements.creditLevelSelect, options);
-}
-
-function renderCustomers(rows) {
-  if (rows.length === 0) {
-    elements.customerBody.innerHTML = '<tr><td colspan="6">暂无顾客。</td></tr>';
-    return;
+  if (state.adminInventory.some((book) => book.bookId === previous)) {
+    elements.manualPurchaseBook.value = String(previous);
   }
-  elements.customerBody.innerHTML = rows.map((customer) => `
-    <tr>
-      <td>${escapeHtml(customer.displayName)}</td>
-      <td><code>${escapeHtml(customer.loginName)}</code></td>
-      <td>${escapeHtml(customer.levelName)}</td>
-      <td>¥${money(customer.balance)}</td>
-      <td><span class="status">${escapeHtml(customer.status)}</span></td>
-      <td class="table-actions">
-        <button type="button" class="small-button" data-receive-customer="${customer.customerId}"
-                data-customer-name="${escapeHtml(customer.displayName)}">收款</button>
-        <button type="button" class="small-button" data-credit-customer="${customer.customerId}"
-                data-credit-level="${customer.creditLevel}"
-                data-customer-name="${escapeHtml(customer.displayName)}">调级</button>
-      </td>
-    </tr>
-  `).join("");
-  document.querySelectorAll("[data-receive-customer]").forEach((button) => {
-    button.addEventListener("click", () => openCustomerBalance(button));
-  });
-  document.querySelectorAll("[data-credit-customer]").forEach((button) => {
-    button.addEventListener("click", () => openCustomerCredit(button));
-  });
 }
 
-function openCustomerBalance(button) {
-  const form = elements.customerBalanceForm;
-  form.reset();
-  form.elements.customerId.value = button.dataset.receiveCustomer;
-  form.elements.amount.value = "";
-  elements.balanceCustomerName.textContent = `顾客：${button.dataset.customerName}`;
-  elements.customerBalanceError.hidden = true;
-  elements.customerBalanceDialog.showModal();
+function startManualReplenishment(bookId) {
+  switchAdminTab("shortages");
+  elements.manualPurchaseBook.value = String(bookId);
+  const book = state.adminInventory.find((item) => item.bookId === bookId);
+  if (book) {
+    const suggested = Math.max(1, book.minStock * 2 - book.onHand);
+    elements.manualPurchaseQuantity.value = String(suggested);
+  }
+  setTimeout(() => elements.manualPurchaseQuantity.focus(), 100);
 }
 
-function openCustomerCredit(button) {
-  const form = elements.customerCreditForm;
-  form.reset();
-  form.elements.customerId.value = button.dataset.creditCustomer;
-  form.elements.creditLevel.value = button.dataset.creditLevel || "";
-  elements.creditCustomerName.textContent = `顾客：${button.dataset.customerName}`;
-  elements.customerCreditError.hidden = true;
-  elements.customerCreditDialog.showModal();
-}
-
-async function submitCustomerBalance(event) {
+async function createManualPurchaseOrder(event) {
   event.preventDefault();
-  elements.customerBalanceError.hidden = true;
-  const payload = Object.fromEntries(new FormData(elements.customerBalanceForm).entries());
-  const customerId = payload.customerId;
-  delete payload.customerId;
-  try {
-    const result = await api(`/api/admin/customers/${customerId}/balance`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    elements.customerBalanceDialog.close();
-    showToast(`${result.message}，余额 ¥${money(result.balanceAfter)}`);
-    await loadAdmin();
-  } catch (error) {
-    elements.customerBalanceError.textContent = error.message;
-    elements.customerBalanceError.hidden = false;
-  }
-}
-
-async function submitCustomerCredit(event) {
-  event.preventDefault();
-  elements.customerCreditError.hidden = true;
-  const payload = Object.fromEntries(new FormData(elements.customerCreditForm).entries());
-  const customerId = payload.customerId;
-  delete payload.customerId;
-  payload.creditLevel = Number(payload.creditLevel);
-  try {
-    const profile = await api(`/api/admin/customers/${customerId}/credit`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    elements.customerCreditDialog.close();
-    showToast(`信用等级已调整为 ${profile.levelName}`);
-    await loadAdmin();
-  } catch (error) {
-    elements.customerCreditError.textContent = error.message;
-    elements.customerCreditError.hidden = false;
-  }
-}
-
-function renderSupplierBookOptions() {
-  const options = state.books.map((book) =>
-    `<option value="${book.bookId}">${escapeHtml(book.title)} · ${escapeHtml(book.isbn)}</option>`
-  ).join("");
-  setSelectOptions(elements.supplierBookSelect, options);
-}
-
-async function loadSupplierCatalog() {
-  const supplierId = Number(elements.supplierCatalogSelect.value);
-  if (!supplierId) {
-    elements.supplierBookList.innerHTML = '<div class="empty-state">请选择供应商。</div>';
+  const bookId = Number(elements.manualPurchaseBook.value);
+  const supplierId = Number(elements.manualPurchaseSupplier.value);
+  const quantity = Number(elements.manualPurchaseQuantity.value);
+  if (!bookId || !supplierId || !Number.isInteger(quantity) || quantity < 1) {
+    showToast("请选择图书、供应商并填写有效补货数量", true);
     return;
   }
+  const submit = elements.manualPurchaseForm.querySelector("button[type=submit]");
+  submit.disabled = true;
+  submit.textContent = "生成中…";
   try {
-    const rows = await api(`/api/admin/supplier-books?supplierId=${supplierId}`);
-    state.supplierBooks = Array.isArray(rows) ? rows : [];
-    renderSupplierBooks(state.supplierBooks);
-  } catch (error) {
-    showToast(error.message, true);
-  }
-}
-
-function renderSupplierBooks(rows) {
-  if (rows.length === 0) {
-    elements.supplierBookList.innerHTML =
-      '<div class="empty-state">该供应商还没有维护供书目录。</div>';
-    return;
-  }
-  elements.supplierBookList.innerHTML = rows.map((row) => `
-    <article class="supplier-book-card ${row.isActive ? "" : "inactive"}">
-      <div>
-        <strong>${escapeHtml(row.title)}</strong>
-        <span>${escapeHtml(row.isbn)} · 供货价 ¥${money(row.purchasePrice || 0)} ·
-          到货 ${row.leadTimeDays == null ? "—" : `${row.leadTimeDays} 天`}</span>
-        ${row.supplierBookCode ? `<code>${escapeHtml(row.supplierBookCode)}</code>` : ""}
-      </div>
-      <div class="table-actions">
-        <button type="button" class="small-button" data-edit-supplier-book="${row.bookId}">编辑</button>
-        <button type="button" class="small-button ${row.isActive ? "danger" : ""}"
-                data-toggle-supplier-book="${row.bookId}">
-          ${row.isActive ? "停用" : "启用"}
-        </button>
-      </div>
-    </article>
-  `).join("");
-  document.querySelectorAll("[data-edit-supplier-book]").forEach((button) => {
-    button.addEventListener("click", () => editSupplierBook(Number(button.dataset.editSupplierBook)));
-  });
-  document.querySelectorAll("[data-toggle-supplier-book]").forEach((button) => {
-    button.addEventListener("click", () => toggleSupplierBook(Number(button.dataset.toggleSupplierBook)));
-  });
-}
-
-function editSupplierBook(bookId) {
-  const row = state.supplierBooks.find((item) => item.bookId === bookId);
-  if (!row) return;
-  const form = elements.supplierBookForm;
-  if (![...elements.supplierBookSelect.options].some((option) => Number(option.value) === bookId)) {
-    elements.supplierBookSelect.insertAdjacentHTML(
-      "beforeend",
-      `<option value="${bookId}">${escapeHtml(row.title)} · ${escapeHtml(row.isbn)}</option>`
-    );
-  }
-  form.elements.bookId.value = String(bookId);
-  form.elements.supplierBookCode.value = row.supplierBookCode || "";
-  form.elements.purchasePrice.value = row.purchasePrice ?? "";
-  form.elements.leadTimeDays.value = row.leadTimeDays ?? 3;
-  form.elements.isActive.checked = row.isActive;
-}
-
-async function toggleSupplierBook(bookId) {
-  const row = state.supplierBooks.find((item) => item.bookId === bookId);
-  if (!row) return;
-  try {
-    const result = await api("/api/admin/supplier-books", {
+    const result = await api("/api/admin/purchase-orders", {
       method: "POST",
       body: JSON.stringify({
-        supplierId: Number(elements.supplierCatalogSelect.value),
-        bookId,
-        supplierBookCode: row.supplierBookCode,
-        purchasePrice: row.purchasePrice,
-        leadTimeDays: row.leadTimeDays,
-        isActive: !row.isActive,
+        supplierId,
+        items: [{ bookId, quantity }],
       }),
     });
-    showToast(result.message);
-    await loadSupplierCatalog();
-  } catch (error) {
-    showToast(error.message, true);
-  }
-}
-
-async function submitSupplierBook(event) {
-  event.preventDefault();
-  const payload = Object.fromEntries(new FormData(elements.supplierBookForm).entries());
-  payload.supplierId = Number(elements.supplierCatalogSelect.value);
-  payload.bookId = Number(payload.bookId);
-  payload.isActive = elements.supplierBookForm.elements.isActive.checked;
-  try {
-    const result = await api("/api/admin/supplier-books", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    showToast(result.message);
-    elements.supplierBookForm.reset();
-    elements.supplierBookForm.elements.leadTimeDays.value = "3";
-    elements.supplierBookForm.elements.isActive.checked = true;
-    await loadSupplierCatalog();
-  } catch (error) {
-    showToast(error.message, true);
-  }
-}
-
-async function submitAdminShortage(event) {
-  event.preventDefault();
-  const payload = Object.fromEntries(new FormData(elements.adminShortageForm).entries());
-  if (!payload.supplierId) delete payload.supplierId;
-  else payload.supplierId = Number(payload.supplierId);
-  payload.quantity = Number(payload.quantity);
-  try {
-    const result = await api("/api/admin/shortages", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    elements.adminShortageForm.reset();
-    elements.adminShortageForm.elements.quantity.value = "1";
-    showToast(result.message);
+    showToast(`主动补货采购单 ${result.purchaseNo} 已生成`);
+    elements.manualPurchaseQuantity.value = "1";
     await loadAdmin();
+    switchAdminTab("purchases");
   } catch (error) {
     showToast(error.message, true);
+  } finally {
+    submit.disabled = false;
+    submit.textContent = "生成采购单";
   }
 }
 

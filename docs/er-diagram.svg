@@ -34,7 +34,7 @@
   <text class="group-title" x="55" y="311">图书目录</text>
   <text class="group-title" x="1105" y="97">供应商、库存与采购</text>
 
-  
+
       <g class="relation">
         <title>CREDIT_POLICY ||--o{ CUSTOMER : assigns</title>
         <path d="M 300.0 175.0 Q 355.0 157.0 410.0 175.0" />
@@ -114,6 +114,38 @@
         <circle cx="650.0" cy="1133.0" r="3.5" />
         <text class="cardinality" x="1083.0" y="1127.0" text-anchor="middle">0..1</text>
         <text class="cardinality" x="677.0" y="1127.0" text-anchor="middle">0..N</text>
+      </g>
+      <g class="relation">
+        <title>STAFF_USER ||--o{ STAFF_ADMIN_AUDIT : acts as</title>
+        <path d="M 1350.0 1076.4 Q 1405.0 1032.5 1460.0 1024.6" />
+        <circle cx="1350.0" cy="1076.4" r="3.5" />
+        <circle cx="1460.0" cy="1024.6" r="3.5" />
+        <text class="cardinality" x="1374.4" y="1058.9" text-anchor="middle">1</text>
+        <text class="cardinality" x="1435.6" y="1030.1" text-anchor="middle">0..N</text>
+      </g>
+      <g class="relation">
+        <title>STAFF_USER ||--o{ STAFF_ADMIN_AUDIT : managed as</title>
+        <path d="M 1350.0 1076.4 Q 1405.0 1068.5 1460.0 1024.6" />
+        <circle cx="1350.0" cy="1076.4" r="3.5" />
+        <circle cx="1460.0" cy="1024.6" r="3.5" />
+        <text class="cardinality" x="1374.4" y="1058.9" text-anchor="middle">1</text>
+        <text class="cardinality" x="1435.6" y="1030.1" text-anchor="middle">0..N</text>
+      </g>
+      <g class="relation">
+        <title>STAFF_USER ||--o{ CUSTOMER_ADMIN_AUDIT : acts on</title>
+        <path d="M 1350.0 1133.0 Q 1405.0 1115.0 1460.0 1133.0" />
+        <circle cx="1350.0" cy="1133.0" r="3.5" />
+        <circle cx="1460.0" cy="1133.0" r="3.5" />
+        <text class="cardinality" x="1377.0" y="1127.0" text-anchor="middle">1</text>
+        <text class="cardinality" x="1433.0" y="1127.0" text-anchor="middle">0..N</text>
+      </g>
+      <g class="relation">
+        <title>CUSTOMER ||--o{ CUSTOMER_ADMIN_AUDIT : managed as</title>
+        <path d="M 599.1 238.0 Q 1055.0 672.0 1510.9 1070.0" />
+        <circle cx="599.1" cy="238.0" r="3.5" />
+        <circle cx="1510.9" cy="1070.0" r="3.5" />
+        <text class="cardinality" x="619.0" y="250.2" text-anchor="middle">1</text>
+        <text class="cardinality" x="1491.0" y="1045.8" text-anchor="middle">0..N</text>
       </g>
       <g class="relation">
         <title>CUSTOMER ||--o{ SALES_ORDER : places</title>
@@ -331,7 +363,7 @@
         <text class="cardinality" x="1230.0" y="1037.0" text-anchor="middle">0..1</text>
         <text class="cardinality" x="1230.0" y="887.0" text-anchor="middle">0..N</text>
       </g>
-  
+
       <g class="entity">
         <title>CREDIT_POLICY</title>
         <rect class="card" x="60" y="112" width="240" height="126" rx="9" />
@@ -339,7 +371,7 @@
         <rect class="title-fill" x="60" y="134" width="240" height="9" />
         <text class="entity-title" x="73" y="133">CREDIT_POLICY</text>
         <text class="attribute" x="73" y="161">tinyint credit_level PK</text><text class="attribute" x="73" y="176">decimal discount_rate</text><text class="attribute" x="73" y="191">boolean allow_credit</text><text class="attribute" x="73" y="206">decimal credit_limit</text>
-        
+
       </g>
       <g class="entity">
         <title>PUBLISHER</title>
@@ -348,7 +380,7 @@
         <rect class="title-fill" x="60" y="352" width="240" height="9" />
         <text class="entity-title" x="73" y="351">PUBLISHER</text>
         <text class="attribute" x="73" y="379">bigint publisher_id PK</text><text class="attribute" x="73" y="394">varchar publisher_name</text>
-        
+
       </g>
       <g class="entity">
         <title>BOOK_SERIES</title>
@@ -357,7 +389,7 @@
         <rect class="title-fill" x="60" y="492" width="240" height="9" />
         <text class="entity-title" x="73" y="491">BOOK_SERIES</text>
         <text class="attribute" x="73" y="519">bigint series_id PK</text><text class="attribute" x="73" y="534">varchar series_name</text>
-        
+
       </g>
       <g class="entity">
         <title>AUTHOR</title>
@@ -366,7 +398,7 @@
         <rect class="title-fill" x="60" y="787" width="240" height="9" />
         <text class="entity-title" x="73" y="786">AUTHOR</text>
         <text class="attribute" x="73" y="814">bigint author_id PK</text><text class="attribute" x="73" y="829">varchar author_name</text>
-        
+
       </g>
       <g class="entity">
         <title>BOOK</title>
@@ -384,7 +416,7 @@
         <rect class="title-fill" x="410" y="632" width="240" height="9" />
         <text class="entity-title" x="423" y="631">BOOK_AUTHOR</text>
         <text class="attribute" x="423" y="659">bigint book_id PK</text><text class="attribute" x="423" y="674">bigint author_id FK</text><text class="attribute" x="423" y="689">tinyint author_order PK</text>
-        
+
       </g>
       <g class="entity">
         <title>KEYWORD</title>
@@ -393,7 +425,7 @@
         <rect class="title-fill" x="60" y="942" width="240" height="9" />
         <text class="entity-title" x="73" y="941">KEYWORD</text>
         <text class="attribute" x="73" y="969">bigint keyword_id PK</text><text class="attribute" x="73" y="984">varchar keyword_text</text>
-        
+
       </g>
       <g class="entity">
         <title>BOOK_KEYWORD</title>
@@ -402,7 +434,7 @@
         <rect class="title-fill" x="410" y="942" width="240" height="9" />
         <text class="entity-title" x="423" y="941">BOOK_KEYWORD</text>
         <text class="attribute" x="423" y="969">bigint book_id PK</text><text class="attribute" x="423" y="984">bigint keyword_id FK</text><text class="attribute" x="423" y="999">tinyint keyword_order PK</text>
-        
+
       </g>
       <g class="entity">
         <title>CUSTOMER</title>
@@ -411,7 +443,7 @@
         <rect class="title-fill" x="410" y="134" width="240" height="9" />
         <text class="entity-title" x="423" y="133">CUSTOMER</text>
         <text class="attribute" x="423" y="161">bigint customer_id PK</text><text class="attribute" x="423" y="176">varchar login_name UK</text><text class="attribute" x="423" y="191">tinyint credit_level FK</text><text class="attribute" x="423" y="206">decimal balance</text>
-        
+
       </g>
       <g class="entity">
         <title>CUSTOMER_ADDRESS</title>
@@ -420,7 +452,7 @@
         <rect class="title-fill" x="410" y="267" width="240" height="9" />
         <text class="entity-title" x="423" y="266">CUSTOMER_ADDRESS</text>
         <text class="attribute" x="423" y="294">bigint address_id PK</text><text class="attribute" x="423" y="309">bigint customer_id FK</text><text class="attribute" x="423" y="324">boolean is_default</text>
-        
+
       </g>
       <g class="entity">
         <title>STAFF_USER</title>
@@ -429,7 +461,7 @@
         <rect class="title-fill" x="1110" y="1092" width="240" height="9" />
         <text class="entity-title" x="1123" y="1091">STAFF_USER</text>
         <text class="attribute" x="1123" y="1119">bigint staff_id PK</text><text class="attribute" x="1123" y="1134">varchar username UK</text><text class="attribute" x="1123" y="1149">varchar role_code</text>
-        
+
       </g>
       <g class="entity">
         <title>APP_SESSION</title>
@@ -441,13 +473,31 @@
         <text class="more" x="637" y="1186" text-anchor="end">+1 fields</text>
       </g>
       <g class="entity">
+        <title>STAFF_ADMIN_AUDIT</title>
+        <rect class="card" x="1460" y="905" width="240" height="126" rx="9" />
+        <rect class="title-band" x="1460" y="905" width="240" height="31" rx="9" />
+        <rect class="title-fill" x="1460" y="927" width="240" height="9" />
+        <text class="entity-title" x="1473" y="926">STAFF_ADMIN_AUDIT</text>
+        <text class="attribute" x="1473" y="954">bigint audit_id PK</text><text class="attribute" x="1473" y="969">bigint actor_staff_id FK</text><text class="attribute" x="1473" y="984">bigint target_staff_id FK</text><text class="attribute" x="1473" y="999">varchar action</text><text class="attribute" x="1473" y="1014">datetime created_at</text>
+
+      </g>
+      <g class="entity">
+        <title>CUSTOMER_ADMIN_AUDIT</title>
+        <rect class="card" x="1460" y="1070" width="240" height="126" rx="9" />
+        <rect class="title-band" x="1460" y="1070" width="240" height="31" rx="9" />
+        <rect class="title-fill" x="1460" y="1092" width="240" height="9" />
+        <text class="entity-title" x="1473" y="1091">CUSTOMER_ADMIN_AUDIT</text>
+        <text class="attribute" x="1473" y="1119">bigint audit_id PK</text><text class="attribute" x="1473" y="1134">bigint actor_staff_id FK</text><text class="attribute" x="1473" y="1149">bigint target_customer_id FK</text><text class="attribute" x="1473" y="1164">varchar action</text><text class="attribute" x="1473" y="1179">datetime created_at</text>
+
+      </g>
+      <g class="entity">
         <title>SUPPLIER</title>
         <rect class="card" x="1110" y="112" width="240" height="126" rx="9" />
         <rect class="title-band" x="1110" y="112" width="240" height="31" rx="9" />
         <rect class="title-fill" x="1110" y="134" width="240" height="9" />
         <text class="entity-title" x="1123" y="133">SUPPLIER</text>
         <text class="attribute" x="1123" y="161">bigint supplier_id PK</text><text class="attribute" x="1123" y="176">varchar supplier_name</text>
-        
+
       </g>
       <g class="entity">
         <title>BOOK_SUPPLIER</title>
@@ -456,7 +506,7 @@
         <rect class="title-fill" x="1110" y="267" width="240" height="9" />
         <text class="entity-title" x="1123" y="266">BOOK_SUPPLIER</text>
         <text class="attribute" x="1123" y="294">bigint book_id PK</text><text class="attribute" x="1123" y="309">bigint supplier_id PK</text><text class="attribute" x="1123" y="324">decimal purchase_price</text>
-        
+
       </g>
       <g class="entity">
         <title>INVENTORY_LOCATION</title>
@@ -465,7 +515,7 @@
         <rect class="title-fill" x="1110" y="432" width="240" height="9" />
         <text class="entity-title" x="1123" y="431">INVENTORY_LOCATION</text>
         <text class="attribute" x="1123" y="459">bigint location_id PK</text><text class="attribute" x="1123" y="474">varchar location_code UK</text>
-        
+
       </g>
       <g class="entity">
         <title>INVENTORY</title>
@@ -474,7 +524,7 @@
         <rect class="title-fill" x="1110" y="597" width="240" height="9" />
         <text class="entity-title" x="1123" y="596">INVENTORY</text>
         <text class="attribute" x="1123" y="624">bigint book_id PK</text><text class="attribute" x="1123" y="639">bigint location_id PK</text><text class="attribute" x="1123" y="654">int quantity_on_hand</text><text class="attribute" x="1123" y="669">int quantity_reserved</text><text class="attribute" x="1123" y="684">int min_stock</text>
-        
+
       </g>
       <g class="entity">
         <title>SHORTAGE_REQUEST</title>
@@ -492,7 +542,7 @@
         <rect class="title-fill" x="1460" y="432" width="240" height="9" />
         <text class="entity-title" x="1473" y="431">PURCHASE_ORDER</text>
         <text class="attribute" x="1473" y="459">bigint purchase_id PK</text><text class="attribute" x="1473" y="474">varchar purchase_no UK</text><text class="attribute" x="1473" y="489">bigint supplier_id FK</text><text class="attribute" x="1473" y="504">varchar status</text>
-        
+
       </g>
       <g class="entity">
         <title>PURCHASE_ORDER_ITEM</title>
@@ -501,7 +551,7 @@
         <rect class="title-fill" x="1460" y="597" width="240" height="9" />
         <text class="entity-title" x="1473" y="596">PURCHASE_ORDER_ITEM</text>
         <text class="attribute" x="1473" y="624">bigint purchase_item_id PK</text><text class="attribute" x="1473" y="639">bigint purchase_id FK</text><text class="attribute" x="1473" y="654">bigint book_id FK</text><text class="attribute" x="1473" y="669">int quantity</text><text class="attribute" x="1473" y="684">int received_quantity</text>
-        
+
       </g>
       <g class="entity">
         <title>PURCHASE_RECEIPT</title>
@@ -510,7 +560,7 @@
         <rect class="title-fill" x="1460" y="762" width="240" height="9" />
         <text class="entity-title" x="1473" y="761">PURCHASE_RECEIPT</text>
         <text class="attribute" x="1473" y="789">bigint receipt_id PK</text><text class="attribute" x="1473" y="804">bigint purchase_id FK</text><text class="attribute" x="1473" y="819">bigint book_id FK</text><text class="attribute" x="1473" y="834">int quantity</text><text class="attribute" x="1473" y="849">varchar idempotency_key UK</text>
-        
+
       </g>
       <g class="entity">
         <title>SALES_ORDER</title>
@@ -555,7 +605,7 @@
         <rect class="title-fill" x="760" y="762" width="240" height="9" />
         <text class="entity-title" x="773" y="761">ACCOUNT_TRANSACTION</text>
         <text class="attribute" x="773" y="789">bigint account_txn_id PK</text><text class="attribute" x="773" y="804">bigint customer_id FK</text><text class="attribute" x="773" y="819">bigint order_id FK</text><text class="attribute" x="773" y="834">decimal amount</text><text class="attribute" x="773" y="849">decimal balance_after</text>
-        
+
       </g>
       <g class="entity">
         <title>REFUND</title>
@@ -564,7 +614,7 @@
         <rect class="title-fill" x="60" y="1092" width="240" height="9" />
         <text class="entity-title" x="73" y="1091">REFUND</text>
         <text class="attribute" x="73" y="1119">bigint refund_id PK</text><text class="attribute" x="73" y="1134">bigint order_id FK</text><text class="attribute" x="73" y="1149">varchar idempotency_key UK</text><text class="attribute" x="73" y="1164">decimal amount</text><text class="attribute" x="73" y="1179">varchar status</text>
-        
+
       </g>
       <g class="entity">
         <title>SHIPMENT</title>
@@ -573,7 +623,7 @@
         <rect class="title-fill" x="760" y="927" width="240" height="9" />
         <text class="entity-title" x="773" y="926">SHIPMENT</text>
         <text class="attribute" x="773" y="954">bigint shipment_id PK</text><text class="attribute" x="773" y="969">bigint order_id FK</text><text class="attribute" x="773" y="984">varchar shipment_no UK</text><text class="attribute" x="773" y="999">varchar status</text><text class="attribute" x="773" y="1014">datetime shipped_at</text>
-        
+
       </g>
       <g class="entity">
         <title>SHIPMENT_ITEM</title>
@@ -582,7 +632,7 @@
         <rect class="title-fill" x="760" y="1092" width="240" height="9" />
         <text class="entity-title" x="773" y="1091">SHIPMENT_ITEM</text>
         <text class="attribute" x="773" y="1119">bigint shipment_item_id PK</text><text class="attribute" x="773" y="1134">bigint shipment_id FK</text><text class="attribute" x="773" y="1149">bigint order_item_id FK</text><text class="attribute" x="773" y="1164">int quantity</text>
-        
+
       </g>
       <g class="entity">
         <title>INVENTORY_MOVEMENT</title>
@@ -591,9 +641,9 @@
         <rect class="title-fill" x="1110" y="762" width="240" height="9" />
         <text class="entity-title" x="1123" y="761">INVENTORY_MOVEMENT</text>
         <text class="attribute" x="1123" y="789">bigint movement_id PK</text><text class="attribute" x="1123" y="804">bigint book_id FK</text><text class="attribute" x="1123" y="819">bigint location_id FK</text><text class="attribute" x="1123" y="834">varchar movement_type</text><text class="attribute" x="1123" y="849">int quantity_change</text>
-        
+
       </g>
-  
+
   <g class="legend">
     <text x="60" y="1235" class="legend-title">领域</text>
     <rect x="125" y="1218" width="14" height="14" fill="#dbeafe" stroke="#2563eb" />

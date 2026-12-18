@@ -20,6 +20,8 @@ public final class AuthService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int SESSION_SECONDS = 8 * 60 * 60;
     private static final Pattern LOGIN_PATTERN =
+        Pattern.compile("[A-Za-z0-9_.-]{1,64}");
+    private static final Pattern NEW_LOGIN_PATTERN =
         Pattern.compile("[A-Za-z0-9_.-]{3,64}");
 
     public LoginResult loginCustomer(String loginName, String password)
@@ -29,7 +31,7 @@ public final class AuthService {
         LoginThrottle.check(throttleKey);
         String sql = """
             SELECT customer_id, login_name, password_hash, display_name,
-                   credit_level, status
+                   credit_level, status, must_change_password
               FROM customer
              WHERE login_name = ?
             """;
@@ -54,7 +56,8 @@ public final class AuthService {
                     resultSet.getString("login_name"),
                     displayName,
                     creditLevel,
-                    null
+                    null,
+                    resultSet.getBoolean("must_change_password")
                 );
             }
         }
@@ -66,7 +69,8 @@ public final class AuthService {
         String throttleKey = "STAFF:" + login;
         LoginThrottle.check(throttleKey);
         String sql = """
-            SELECT staff_id, username, password_hash, full_name, role_code, is_active
+            SELECT staff_id, username, password_hash, full_name, role_code,
+                   is_active, must_change_password
               FROM staff_user
              WHERE username = ?
             """;
@@ -82,6 +86,13 @@ public final class AuthService {
                 }
                 LoginThrottle.success(throttleKey);
                 long staffId = resultSet.getLong("staff_id");
+                try (PreparedStatement updateLogin = connection.prepareStatement(
+                    "UPDATE staff_user SET last_login_at = CURRENT_TIMESTAMP(6) "
+                        + "WHERE staff_id = ?"
+                )) {
+                    updateLogin.setLong(1, staffId);
+                    updateLogin.executeUpdate();
+                }
                 return createSession(
                     connection,
                     "STAFF",
@@ -89,14 +100,15 @@ public final class AuthService {
                     resultSet.getString("username"),
                     resultSet.getString("full_name"),
                     -1,
-                    resultSet.getString("role_code")
+                    resultSet.getString("role_code"),
+                    resultSet.getBoolean("must_change_password")
                 );
             }
         }
     }
 
     public AuthContext registerCustomer(Map<String, Object> request) throws SQLException {
-        String loginName = normalizedLogin(Json.string(request, "loginName"));
+        String loginName = normalizedNewLogin(Json.string(request, "loginName"));
         String password = Json.string(request, "password");
         String displayName = requiredText(request, "displayName", 80);
         String email = optionalText(request, "email", 254);
@@ -107,7 +119,7 @@ public final class AuthService {
         String city = requiredText(request, "city", 60);
         String district = optionalText(request, "district", 60);
         String addressLine = requiredText(request, "addressLine", 300);
-        validatePassword(password);
+        PasswordPolicy.validate(password);
 
         String passwordHash = PasswordHasher.hash(password);
         Connection connection = Database.open();
@@ -174,7 +186,8 @@ public final class AuthService {
                 displayName,
                 1,
                 null,
-                null
+                null,
+                false
             );
         } catch (SQLException | RuntimeException exception) {
             if (!committed) {
@@ -199,8 +212,10 @@ public final class AuthService {
         String sql = """
             SELECT s.principal_type, s.customer_id, s.staff_id, s.csrf_token,
                    s.expires_at, c.login_name, c.display_name, c.credit_level,
-                   c.status AS customer_status, su.username, su.full_name,
-                   su.role_code, su.is_active
+                   c.status AS customer_status,
+                   c.must_change_password AS customer_must_change_password,
+                   su.username, su.full_name, su.role_code, su.is_active,
+                   su.must_change_password AS staff_must_change_password
               FROM app_session AS s
               LEFT JOIN customer AS c
                 ON c.customer_id = s.customer_id
@@ -246,9 +261,75 @@ public final class AuthService {
                         : resultSet.getString("full_name"),
                     resultSet.getInt("credit_level"),
                     resultSet.getString("role_code"),
-                    resultSet.getString("csrf_token")
+                    resultSet.getString("csrf_token"),
+                    "CUSTOMER".equals(type)
+                        ? resultSet.getBoolean("customer_must_change_password")
+                        : resultSet.getBoolean("staff_must_change_password")
                 );
             }
+        }
+    }
+
+    public Map<String, Object> changeCustomerPassword(
+        long customerId,
+        String currentPassword,
+        String newPassword
+    ) throws SQLException {
+        PasswordPolicy.validate(newPassword);
+        if (currentPassword == null || currentPassword.equals(newPassword)) {
+            throw new ApiException(400, "新密码不能与当前密码相同");
+        }
+        String newHash = PasswordHasher.hash(newPassword);
+        Connection connection = Database.open();
+        boolean committed = false;
+        try {
+            connection.setAutoCommit(false);
+            String currentHash;
+            try (PreparedStatement lock = connection.prepareStatement(
+                "SELECT password_hash FROM customer WHERE customer_id = ? FOR UPDATE"
+            )) {
+                lock.setLong(1, customerId);
+                try (ResultSet resultSet = lock.executeQuery()) {
+                    if (!resultSet.next()) {
+                        throw new ApiException(404, "顾客账号不存在");
+                    }
+                    currentHash = resultSet.getString(1);
+                }
+            }
+            if (!PasswordHasher.verify(currentPassword, currentHash)) {
+                throw new ApiException(401, "当前密码错误");
+            }
+            try (PreparedStatement update = connection.prepareStatement("""
+                UPDATE customer
+                   SET password_hash = ?,
+                       must_change_password = FALSE
+                 WHERE customer_id = ?
+                """)) {
+                update.setString(1, newHash);
+                update.setLong(2, customerId);
+                update.executeUpdate();
+            }
+            try (PreparedStatement revoke = connection.prepareStatement(
+                "DELETE FROM app_session WHERE customer_id = ?"
+            )) {
+                revoke.setLong(1, customerId);
+                revoke.executeUpdate();
+            }
+            connection.commit();
+            committed = true;
+            return Map.of(
+                "passwordChanged", true,
+                "reloginRequired", true,
+                "message", "密码已修改，请重新登录"
+            );
+        } catch (SQLException | RuntimeException exception) {
+            if (!committed) {
+                connection.rollback();
+            }
+            throw exception;
+        } finally {
+            connection.setAutoCommit(true);
+            connection.close();
         }
     }
 
@@ -325,7 +406,8 @@ public final class AuthService {
         String loginName,
         String displayName,
         int creditLevel,
-        String roleCode
+        String roleCode,
+        boolean mustChangePassword
     ) throws SQLException {
         String token = randomToken();
         String csrf = randomToken();
@@ -364,7 +446,8 @@ public final class AuthService {
                 displayName,
                 creditLevel,
                 roleCode,
-                csrf
+                csrf,
+                mustChangePassword
             ),
             token,
             SESSION_SECONDS
@@ -377,6 +460,13 @@ public final class AuthService {
                 throw new ApiException(400, "登录名只能包含字母、数字、点、横线和下划线");
             }
             return "";
+        }
+        return loginName.trim();
+    }
+
+    private String normalizedNewLogin(String loginName) {
+        if (loginName == null || !NEW_LOGIN_PATTERN.matcher(loginName.trim()).matches()) {
+            throw new ApiException(400, "新登录名需为 3 至 64 位，只能包含字母、数字、点、横线和下划线");
         }
         return loginName.trim();
     }
@@ -399,13 +489,6 @@ public final class AuthService {
             throw new ApiException(400, key + " 长度超过限制");
         }
         return value;
-    }
-
-    private void validatePassword(String password) {
-        if (password == null || password.length() < 8 || password.length() > 128
-            || !password.matches(".*[A-Za-z].*") || !password.matches(".*\\d.*")) {
-            throw new ApiException(400, "密码需为 8 至 128 位，并同时包含字母和数字");
-        }
     }
 
     private String cookie(HttpRequest request, String name) {
