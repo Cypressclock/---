@@ -104,8 +104,6 @@
         <button id="refreshAdmin" class="primary-button">刷新数据</button>
       </div>
 
-      <div id="metricGrid" class="metric-grid"></div>
-
       <div id="adminGate" class="admin-gate" hidden>
         <p class="eyebrow">STAFF ACCESS</p>
         <h2>需要员工身份</h2>
@@ -113,96 +111,165 @@
         <button id="adminLoginButton" class="primary-button">员工登录</button>
       </div>
 
-      <section class="admin-panel">
-        <div class="panel-heading">
-          <div>
-            <p class="eyebrow">INVENTORY</p>
-            <h2>库存与预警</h2>
-          </div>
-          <span class="panel-note">低库存优先显示</span>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>图书</th>
-                <th>ISBN</th>
-                <th>在库</th>
-                <th>预留</th>
-                <th>可用</th>
-                <th>最低库存</th>
-                <th>状态</th>
-              </tr>
-            </thead>
-            <tbody id="inventoryBody"></tbody>
-          </table>
-        </div>
-      </section>
+      <div id="adminWorkspace" class="admin-workspace" hidden>
+        <aside class="admin-sidebar" role="tablist" aria-label="工作台模块">
+          <p class="admin-sidebar-title">工作台导航</p>
+          <button class="admin-tab active" data-admin-tab="overview" role="tab" aria-selected="true">
+            <span class="admin-tab-icon">▦</span>
+            <span><strong>运营总览</strong><small>关键指标</small></span>
+          </button>
+          <button class="admin-tab" data-admin-tab="inventory" role="tab" aria-selected="false">
+            <span class="admin-tab-icon">◫</span>
+            <span><strong>库存预警</strong><small>在库与预留</small></span>
+          </button>
+          <button class="admin-tab" data-admin-tab="orders" role="tab" aria-selected="false">
+            <span class="admin-tab-icon">▤</span>
+            <span><strong>订单处理</strong><small>付款、发货、取消</small></span>
+          </button>
+          <button class="admin-tab" data-admin-tab="shortages" role="tab" aria-selected="false">
+            <span class="admin-tab-icon">▣</span>
+            <span><strong>缺书采购</strong><small>生成采购单</small></span>
+          </button>
+          <button class="admin-tab" data-admin-tab="purchases" role="tab" aria-selected="false">
+            <span class="admin-tab-icon">⇩</span>
+            <span><strong>到货管理</strong><small>入库与补预留</small></span>
+          </button>
+          <button class="admin-tab" id="userTab" data-admin-tab="users" role="tab" aria-selected="false">
+            <span class="admin-tab-icon">♙</span>
+            <span><strong>用户管理</strong><small>余额、信用、状态</small></span>
+          </button>
+          <button class="admin-tab" id="staffTab" data-admin-tab="staff" role="tab" aria-selected="false">
+            <span class="admin-tab-icon">♟</span>
+            <span><strong>员工管理</strong><small>账号与角色</small></span>
+          </button>
+        </aside>
 
-      <div class="admin-columns">
-        <section class="admin-panel">
-          <div class="panel-heading">
-            <div>
-              <p class="eyebrow">ORDERS</p>
-              <h2>订单处理</h2>
+        <div class="admin-content">
+          <section class="admin-tab-panel active" data-admin-panel="overview" role="tabpanel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">OVERVIEW</p>
+                <h2>运营总览</h2>
+              </div>
+              <span class="panel-note">实时读取库存、订单和缺书汇总</span>
             </div>
-          </div>
-          <div id="adminOrders" class="admin-order-list"></div>
-        </section>
+            <div id="metricGrid" class="metric-grid"></div>
+          </section>
 
-        <section class="admin-panel">
-          <div class="panel-heading">
-            <div>
-              <p class="eyebrow">SHORTAGES</p>
-              <h2>缺书申请</h2>
+          <section class="admin-panel admin-tab-panel" data-admin-panel="inventory" role="tabpanel" hidden>
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">INVENTORY</p>
+                <h2>库存与预警</h2>
+              </div>
+              <span class="panel-note">低库存优先显示</span>
             </div>
-          </div>
-          <div class="purchase-toolbar">
-            <select id="supplierSelect" aria-label="采购供应商"></select>
-            <button id="createPurchaseButton" class="small-button primary">生成采购单</button>
-          </div>
-          <div id="shortageList" class="shortage-list"></div>
-        </section>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>图书</th>
+                    <th>ISBN</th>
+                    <th>在库</th>
+                    <th>预留</th>
+                    <th>可用</th>
+                    <th>最低库存</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="inventoryBody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="admin-panel admin-tab-panel" data-admin-panel="orders" role="tabpanel" hidden>
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">ORDERS</p>
+                <h2>订单处理</h2>
+              </div>
+              <span class="panel-note">发货与取消操作会即时更新库存和余额</span>
+            </div>
+            <div id="adminOrders" class="admin-order-list"></div>
+          </section>
+
+          <section class="admin-panel admin-tab-panel" data-admin-panel="shortages" role="tabpanel" hidden>
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">SHORTAGES</p>
+                <h2>缺书申请</h2>
+              </div>
+              <span class="panel-note">勾选缺书记录后生成采购单</span>
+            </div>
+            <form id="manualPurchaseForm" class="manual-purchase-form">
+              <div>
+                <p class="eyebrow">PROACTIVE RESTOCK</p>
+                <strong>员工主动补货</strong>
+                <small>无需缺书记录，可直接选择图书和供应商生成采购单</small>
+              </div>
+              <select id="manualPurchaseBook" aria-label="补货图书" required></select>
+              <select id="manualPurchaseSupplier" aria-label="补货供应商" required></select>
+              <input id="manualPurchaseQuantity" type="number" min="1" max="9999" value="1" aria-label="补货数量" required>
+              <button class="small-button primary" type="submit">生成采购单</button>
+            </form>
+            <div class="purchase-toolbar">
+              <select id="supplierSelect" aria-label="采购供应商"></select>
+              <button id="createPurchaseButton" class="small-button primary">生成采购单</button>
+            </div>
+            <div id="shortageList" class="shortage-list"></div>
+          </section>
+
+          <section class="admin-panel admin-tab-panel" data-admin-panel="purchases" role="tabpanel" hidden>
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">PURCHASE</p>
+                <h2>采购与到货</h2>
+              </div>
+              <span class="panel-note">到货后优先分配缺货订单</span>
+            </div>
+            <div id="purchaseList" class="purchase-list"></div>
+          </section>
+
+          <section class="admin-panel admin-tab-panel" id="usersPanel" data-admin-panel="users" role="tabpanel" hidden>
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">CUSTOMER ADMIN</p>
+                <h2>用户管理</h2>
+              </div>
+              <span class="panel-note">管理员和销售员可调整余额、信用与账号状态</span>
+            </div>
+            <div id="customerAdminList" class="customer-admin-list"></div>
+          </section>
+
+          <section class="admin-panel admin-tab-panel" id="staffPanel" data-admin-panel="staff" role="tabpanel" hidden>
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">STAFF ADMIN</p>
+                <h2>员工管理</h2>
+              </div>
+              <span class="panel-note">仅管理员可创建和调整员工账号</span>
+            </div>
+            <form id="staffCreateForm" class="staff-create-form">
+              <label>员工用户名<input name="username" maxlength="64" required></label>
+              <label>员工姓名<input name="fullName" maxlength="80" required></label>
+              <label>
+                员工角色
+                <select name="roleCode" required>
+                  <option value="CATALOG">目录管理员</option>
+                  <option value="PURCHASE">采购员</option>
+                  <option value="SALES">销售员</option>
+                  <option value="WAREHOUSE">仓管员</option>
+                  <option value="ADMIN">管理员</option>
+                </select>
+              </label>
+              <label>初始密码<input name="initialPassword" type="password" minlength="8" required></label>
+              <button class="small-button primary" type="submit">创建员工账号</button>
+            </form>
+            <p id="staffFormError" class="form-error" hidden></p>
+            <div id="staffList" class="staff-list"></div>
+          </section>
+        </div>
       </div>
-
-      <section class="admin-panel">
-        <div class="panel-heading">
-          <div>
-            <p class="eyebrow">PURCHASE</p>
-            <h2>采购与到货</h2>
-          </div>
-          <span class="panel-note">到货后优先分配缺货订单</span>
-        </div>
-        <div id="purchaseList" class="purchase-list"></div>
-      </section>
-
-      <section class="admin-panel" id="staffPanel">
-        <div class="panel-heading">
-          <div>
-            <p class="eyebrow">STAFF ADMIN</p>
-            <h2>员工管理</h2>
-          </div>
-          <span class="panel-note">仅管理员可创建和调整员工账号</span>
-        </div>
-        <form id="staffCreateForm" class="staff-create-form">
-          <label>员工用户名<input name="username" maxlength="64" required></label>
-          <label>员工姓名<input name="fullName" maxlength="80" required></label>
-          <label>
-            员工角色
-            <select name="roleCode" required>
-              <option value="CATALOG">目录管理员</option>
-              <option value="PURCHASE">采购员</option>
-              <option value="SALES">销售员</option>
-              <option value="WAREHOUSE">仓管员</option>
-              <option value="ADMIN">管理员</option>
-            </select>
-          </label>
-          <label>初始密码<input name="initialPassword" type="password" minlength="8" required></label>
-          <button class="small-button primary" type="submit">创建员工账号</button>
-        </form>
-        <p id="staffFormError" class="form-error" hidden></p>
-        <div id="staffList" class="staff-list"></div>
-      </section>
     </section>
   </main>
 
@@ -228,7 +295,7 @@
         <span class="total-label">预计应付</span>
         <strong class="cart-total" id="cartTotal">¥0.00</strong>
       </div>
-      <p class="checkout-hint">库存不足的图书可继续下单，系统将预留现有库存并生成缺书记录。</p>
+      <p class="checkout-hint">提交订单时会按实时可用库存校验，超过库存上限将无法结算。</p>
       <button id="checkoutButton" class="checkout-button" disabled>提交订单</button>
     </div>
   </aside>
@@ -297,6 +364,55 @@
       <label>确认新密码<input name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required></label>
       <p id="passwordChangeError" class="form-error" hidden></p>
       <button class="primary-button auth-submit" type="submit">修改密码并重新登录</button>
+    </form>
+  </dialog>
+
+  <dialog id="rechargeDialog" class="auth-dialog recharge-dialog">
+    <button class="dialog-close" data-close-recharge aria-label="关闭">×</button>
+    <p class="eyebrow">ACCOUNT TOP-UP</p>
+    <h2>账户充值</h2>
+    <p class="recharge-balance">
+      当前余额 <strong id="rechargeCurrentBalance">¥0.00</strong>
+    </p>
+    <div class="recharge-presets" aria-label="快捷充值金额">
+      <button type="button" data-recharge-preset="100">¥100</button>
+      <button type="button" data-recharge-preset="500">¥500</button>
+      <button type="button" data-recharge-preset="1000">¥1000</button>
+      <button type="button" data-recharge-preset="5000">¥5000</button>
+    </div>
+    <form id="rechargeForm">
+      <label>
+        充值金额
+        <input id="rechargeAmount" name="amount" type="number"
+               min="1" max="100000" step="0.01" placeholder="请输入充值金额" required>
+      </label>
+      <p class="dialog-note">这是课程演示用的模拟充值，提交后会立即增加账户余额并记录充值流水。</p>
+      <p id="rechargeError" class="form-error" hidden></p>
+      <button id="rechargeSubmit" class="primary-button auth-submit" type="submit">确认充值</button>
+    </form>
+  </dialog>
+
+  <dialog id="customerBalanceDialog" class="auth-dialog recharge-dialog">
+    <button class="dialog-close" data-close-customer-balance aria-label="关闭">×</button>
+    <p class="eyebrow">BALANCE ADJUSTMENT</p>
+    <h2>调整顾客余额</h2>
+    <p class="recharge-balance">
+      <span id="balanceCustomerName">顾客</span>
+      当前余额 <strong id="balanceCurrentAmount">¥0.00</strong>
+    </p>
+    <form id="customerBalanceForm">
+      <label>
+        调整金额
+        <input id="balanceAdjustAmount" name="amount" type="number"
+               min="-1000000" max="1000000" step="0.01"
+               placeholder="正数增加，负数扣减" required>
+      </label>
+      <label>
+        调整原因
+        <input name="reason" maxlength="200" placeholder="例如：线下收款、活动赠送或纠正余额">
+      </label>
+      <p id="balanceAdjustError" class="form-error" hidden></p>
+      <button class="primary-button auth-submit" type="submit">确认调整</button>
     </form>
   </dialog>
 

@@ -75,7 +75,7 @@ $totalReserved = ($results | Measure-Object -Property reserved -Sum).Sum
 $totalShortage = ($results | Measure-Object -Property shortage -Sum).Sum
 Write-Host "TOTAL_RESERVED=$totalReserved"
 Write-Host "TOTAL_SHORTAGE=$totalShortage"
-Write-Host "EXPECTED_RESERVED=1"
+Write-Host "EXPECTED_RESERVED=$Quantity"
 if ($totalReserved -ne $Quantity) {
     throw "Concurrent reservation check failed: expected $Quantity reserved, got $totalReserved."
 }

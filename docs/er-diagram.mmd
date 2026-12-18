@@ -73,6 +73,13 @@ erDiagram
         varchar action
         datetime created_at
     }
+    CUSTOMER_ADMIN_AUDIT {
+        bigint audit_id PK
+        bigint actor_staff_id FK
+        bigint target_customer_id FK
+        varchar action
+        datetime created_at
+    }
     SUPPLIER {
         bigint supplier_id PK
         varchar supplier_name
@@ -201,6 +208,8 @@ erDiagram
     STAFF_USER o|--o{ APP_SESSION : authenticates
     STAFF_USER ||--o{ STAFF_ADMIN_AUDIT : acts_as
     STAFF_USER ||--o{ STAFF_ADMIN_AUDIT : managed_as
+    STAFF_USER ||--o{ CUSTOMER_ADMIN_AUDIT : acts_on
+    CUSTOMER ||--o{ CUSTOMER_ADMIN_AUDIT : managed_as
     CUSTOMER ||--o{ SALES_ORDER : places
     CUSTOMER_ADDRESS ||--o{ SALES_ORDER : used_by
     BOOK ||--o{ BOOK_SUPPLIER : supplied_as

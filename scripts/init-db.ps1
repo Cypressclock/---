@@ -35,7 +35,8 @@ try {
         "sql\02_procedures.sql",
         "sql\03_seed_demo.sql",
         "sql\04_security_refund_purchase.sql",
-        "sql\05_staff_management.sql"
+        "sql\05_staff_management.sql",
+        "sql\06_customer_management.sql"
     )) {
         $file = Join-Path $root $relative
         Get-Content -LiteralPath $file -Raw -Encoding utf8 |

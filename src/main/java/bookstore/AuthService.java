@@ -31,7 +31,7 @@ public final class AuthService {
         LoginThrottle.check(throttleKey);
         String sql = """
             SELECT customer_id, login_name, password_hash, display_name,
-                   credit_level, status
+                   credit_level, status, must_change_password
               FROM customer
              WHERE login_name = ?
             """;
@@ -57,7 +57,7 @@ public final class AuthService {
                     displayName,
                     creditLevel,
                     null,
-                    false
+                    resultSet.getBoolean("must_change_password")
                 );
             }
         }
@@ -212,8 +212,10 @@ public final class AuthService {
         String sql = """
             SELECT s.principal_type, s.customer_id, s.staff_id, s.csrf_token,
                    s.expires_at, c.login_name, c.display_name, c.credit_level,
-                   c.status AS customer_status, su.username, su.full_name,
-                   su.role_code, su.is_active, su.must_change_password
+                   c.status AS customer_status,
+                   c.must_change_password AS customer_must_change_password,
+                   su.username, su.full_name, su.role_code, su.is_active,
+                   su.must_change_password AS staff_must_change_password
               FROM app_session AS s
               LEFT JOIN customer AS c
                 ON c.customer_id = s.customer_id
@@ -260,9 +262,74 @@ public final class AuthService {
                     resultSet.getInt("credit_level"),
                     resultSet.getString("role_code"),
                     resultSet.getString("csrf_token"),
-                    resultSet.getBoolean("must_change_password")
+                    "CUSTOMER".equals(type)
+                        ? resultSet.getBoolean("customer_must_change_password")
+                        : resultSet.getBoolean("staff_must_change_password")
                 );
             }
+        }
+    }
+
+    public Map<String, Object> changeCustomerPassword(
+        long customerId,
+        String currentPassword,
+        String newPassword
+    ) throws SQLException {
+        PasswordPolicy.validate(newPassword);
+        if (currentPassword == null || currentPassword.equals(newPassword)) {
+            throw new ApiException(400, "新密码不能与当前密码相同");
+        }
+        String newHash = PasswordHasher.hash(newPassword);
+        Connection connection = Database.open();
+        boolean committed = false;
+        try {
+            connection.setAutoCommit(false);
+            String currentHash;
+            try (PreparedStatement lock = connection.prepareStatement(
+                "SELECT password_hash FROM customer WHERE customer_id = ? FOR UPDATE"
+            )) {
+                lock.setLong(1, customerId);
+                try (ResultSet resultSet = lock.executeQuery()) {
+                    if (!resultSet.next()) {
+                        throw new ApiException(404, "顾客账号不存在");
+                    }
+                    currentHash = resultSet.getString(1);
+                }
+            }
+            if (!PasswordHasher.verify(currentPassword, currentHash)) {
+                throw new ApiException(401, "当前密码错误");
+            }
+            try (PreparedStatement update = connection.prepareStatement("""
+                UPDATE customer
+                   SET password_hash = ?,
+                       must_change_password = FALSE
+                 WHERE customer_id = ?
+                """)) {
+                update.setString(1, newHash);
+                update.setLong(2, customerId);
+                update.executeUpdate();
+            }
+            try (PreparedStatement revoke = connection.prepareStatement(
+                "DELETE FROM app_session WHERE customer_id = ?"
+            )) {
+                revoke.setLong(1, customerId);
+                revoke.executeUpdate();
+            }
+            connection.commit();
+            committed = true;
+            return Map.of(
+                "passwordChanged", true,
+                "reloginRequired", true,
+                "message", "密码已修改，请重新登录"
+            );
+        } catch (SQLException | RuntimeException exception) {
+            if (!committed) {
+                connection.rollback();
+            }
+            throw exception;
+        } finally {
+            connection.setAutoCommit(true);
+            connection.close();
         }
     }
 

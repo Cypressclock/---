@@ -105,8 +105,10 @@ proc: BEGIN
 
     IF p_method = 'ACCOUNT' THEN
         SET v_new_balance = v_balance - p_amount;
-        IF NOT v_allow_credit
-           OR (v_credit_limit IS NOT NULL AND v_new_balance < -v_credit_limit)
+        IF (NOT v_allow_credit AND v_new_balance < 0)
+           OR (v_allow_credit
+               AND v_credit_limit IS NOT NULL
+               AND v_new_balance < -v_credit_limit)
         THEN
             SIGNAL SQLSTATE '45000'
                 SET MESSAGE_TEXT = 'Credit limit exceeded';

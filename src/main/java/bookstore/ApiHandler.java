@@ -11,6 +11,7 @@ public final class ApiHandler {
     private final OrderService service;
     private final AuthService authService = new AuthService();
     private final StaffService staffService = new StaffService();
+    private final CustomerAdminService customerAdminService = new CustomerAdminService();
 
     public ApiHandler(OrderService service) {
         this.service = service;
@@ -69,14 +70,23 @@ public final class ApiHandler {
             return ok(authPayload(authService.authenticate(request), true));
         }
         if ("POST".equals(method) && "/api/auth/change-password".equals(path)) {
-            AuthContext auth = authService.requireStaff(request);
+            AuthContext auth = authService.authenticate(request);
+            if (auth == null) {
+                throw new ApiException(401, "请先登录");
+            }
             authService.requireCsrf(request, auth);
             Map<String, Object> body = readJsonObject(request);
-            Map<String, Object> result = staffService.changeOwnPassword(
-                auth.staffId(),
-                Json.string(body, "currentPassword"),
-                Json.string(body, "newPassword")
-            );
+            Map<String, Object> result = auth.isStaff()
+                ? staffService.changeOwnPassword(
+                    auth.staffId(),
+                    Json.string(body, "currentPassword"),
+                    Json.string(body, "newPassword")
+                )
+                : authService.changeCustomerPassword(
+                    auth.customerId(),
+                    Json.string(body, "currentPassword"),
+                    Json.string(body, "newPassword")
+                );
             return ok(result).withHeader(
                 "Set-Cookie",
                 AuthService.expiredSessionCookie()
@@ -103,6 +113,14 @@ public final class ApiHandler {
         if ("GET".equals(method) && "/api/customer/orders".equals(path)) {
             AuthContext auth = authService.requireCustomer(request);
             return ok(service.customerOrders(auth.customerId()));
+        }
+        if ("POST".equals(method) && "/api/customer/recharge".equals(path)) {
+            AuthContext auth = authService.requireCustomer(request);
+            authService.requireCsrf(request, auth);
+            return ok(service.rechargeCustomer(
+                auth.customerId(),
+                readJsonObject(request)
+            ));
         }
         if ("POST".equals(method) && "/api/orders".equals(path)) {
             AuthContext auth = authService.requireCustomer(request);
@@ -163,7 +181,45 @@ public final class ApiHandler {
         }
         if ("GET".equals(method) && "/api/admin/customers".equals(path)) {
             authService.requireStaff(request, "ADMIN", "SALES");
-            return ok(service.adminCustomers());
+            return ok(customerAdminService.listCustomers());
+        }
+        if ("POST".equals(method) && path.matches("/api/admin/customers/\\d+/balance")) {
+            auth = authService.requireStaff(request, "ADMIN", "SALES");
+            authService.requireCsrf(request, auth);
+            return ok(customerAdminService.adjustBalance(
+                auth.staffId(),
+                pathLong(path, 4),
+                readJsonObject(request)
+            ));
+        }
+        if ("POST".equals(method) && path.matches("/api/admin/customers/\\d+/credit-level")) {
+            auth = authService.requireStaff(request, "ADMIN", "SALES");
+            authService.requireCsrf(request, auth);
+            return ok(customerAdminService.setCreditLevel(
+                auth.staffId(),
+                pathLong(path, 4),
+                Math.toIntExact(Json.longValue(readJsonObject(request), "creditLevel"))
+            ));
+        }
+        if ("POST".equals(method) && path.matches("/api/admin/customers/\\d+/status")) {
+            auth = authService.requireStaff(request, "ADMIN", "SALES");
+            authService.requireCsrf(request, auth);
+            Map<String, Object> body = readJsonObject(request);
+            return ok(customerAdminService.setActive(
+                auth.staffId(),
+                pathLong(path, 4),
+                booleanValue(body, "active")
+            ));
+        }
+        if ("POST".equals(method) && path.matches("/api/admin/customers/\\d+/reset-password")) {
+            auth = authService.requireStaff(request, "ADMIN", "SALES");
+            authService.requireCsrf(request, auth);
+            Map<String, Object> body = readJsonObject(request);
+            return ok(customerAdminService.resetPassword(
+                auth.staffId(),
+                pathLong(path, 4),
+                Json.string(body, "newPassword")
+            ));
         }
         if ("GET".equals(method) && "/api/admin/staff".equals(path)) {
             authService.requireStaff(request, "ADMIN");
