@@ -62,7 +62,23 @@ http://127.0.0.1:8080
 
 ## 本地状态
 
-本批文件仅保存在工作区，未执行 `git add` 或 `git commit`。
+项目由小组 Git 仓库维护。不要将 `.runtime` 中的随机口令、演示凭据、备份文件或其他本地密钥提交到版本库。
+
+## 安全与备份检查
+
+服务和演示数据库初始化后，可执行只读目录查询的 SQL 注入回归检查：
+
+```powershell
+.\scripts\run-sql-injection-check.ps1
+```
+
+逻辑备份恢复脚本会在 `.sql` 备份旁生成 `.sha256` 文件并在恢复前校验。备份复制到其他位置后，可单独复核：
+
+```powershell
+.\scripts\verify-backup-checksum.ps1 -BackupFile .\.runtime\backups\online_bookstore-<时间戳>.sql
+```
+
+测试步骤及当前验证状态见 `docs/advanced-verification.md`。
 
 E-R 图可由以下命令重新生成：
 

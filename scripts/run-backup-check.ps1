@@ -33,6 +33,16 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $backupFile)) {
     throw "Logical backup failed."
 }
 
+# Keep a portable SHA-256 sidecar and verify the backup before restore.
+$backupHashPath = "$backupFile.sha256"
+$backupHash = (Get-FileHash -LiteralPath $backupFile -Algorithm SHA256).Hash.ToLowerInvariant()
+Set-Content -LiteralPath $backupHashPath -Value "$backupHash  $(Split-Path -Leaf $backupFile)" -Encoding ascii
+$expectedHash = ((Get-Content -LiteralPath $backupHashPath -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+$actualHash = (Get-FileHash -LiteralPath $backupFile -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actualHash -ne $expectedHash) {
+    throw "Backup SHA-256 verification failed."
+}
+
 $createRestore = "DROP DATABASE IF EXISTS $RestoreDatabase; CREATE DATABASE $RestoreDatabase CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 $createRestore | & $mysql --protocol=TCP -h 127.0.0.1 -u root
 if ($LASTEXITCODE -ne 0) {
@@ -87,6 +97,8 @@ $checksums | ForEach-Object { Write-Host $_ }
 $objects | ForEach-Object { Write-Host $_ }
 Write-Host "BACKUP_FILE=$backupFile"
 Write-Host "BACKUP_BYTES=$((Get-Item -LiteralPath $backupFile).Length)"
+Write-Host "BACKUP_SHA256=$actualHash"
+Write-Host "BACKUP_SHA256_FILE=$backupHashPath"
 Write-Host "RPO=按最近一次逻辑备份；本次备份时间 $(Get-Date -Format o)"
 Write-Host "RTO_MS=$([Math]::Round($restoreStopwatch.Elapsed.TotalMilliseconds, 3))"
 Write-Host "RESTORE_VERIFIED=TRUE"
